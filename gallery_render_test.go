@@ -14,7 +14,7 @@ func TestGalleryBuilder_buildSiteKeepsThePageOnARenderError(t *testing.T) {
 	root := t.TempDir()
 
 	existing := []byte("<html>the page that is already published</html>")
-	if err := os.WriteFile(filepath.Join(root, "index.html"), existing, 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "index.html"), existing, 0o644); err != nil {
 		t.Fatalf("failed to write the existing page: %v", err)
 	}
 
@@ -25,7 +25,7 @@ func TestGalleryBuilder_buildSiteKeepsThePageOnARenderError(t *testing.T) {
 		templates:   template.Must(template.New("album.html").Parse(`<html>PREFIX{{ .Node.Explode }}TAIL`)),
 	}
 
-	builder.buildSite(&GalleryNode{Title: "Album", Path: root})
+	builder.buildSite(&GalleryNode{Title: "Album", Path: root, HTMLDir: root})
 
 	result, err := os.ReadFile(filepath.Join(root, "index.html"))
 	if err != nil {

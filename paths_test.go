@@ -57,6 +57,7 @@ func TestExpandUser(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("HOME", home)
+			t.Setenv("USERPROFILE", home)
 
 			if result := expandUser(tt.path); result != tt.expected {
 				t.Errorf("expandUser(%q) = %q, want %q", tt.path, result, tt.expected)
@@ -77,6 +78,7 @@ func TestExpandUserWithoutHOME(t *testing.T) {
 	}
 
 	t.Setenv("HOME", "")
+	t.Setenv("USERPROFILE", "")
 
 	result := expandUser("~/Pictures")
 

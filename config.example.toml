@@ -1,203 +1,60 @@
-# This is an example config file for the games-screenshot-manager that will guide you
-# to configure each section.
+# Configuración para Nintendo Switch 2 Screenshot & Video Album Organizer
+# El programa organiza los archivos directamente dentro de `album_path` (sin copiar desde otra unidad).
 
-# This is the destination directory where all screenshots will be copied to
-output_path = "~/Output"
+# Carpeta raíz del álbum donde tienes los juegos, "No Clasificado", o las carpetas de fecha copiadas de la SD.
+album_path = "E:/Consolas/Nintendo Switch 2/Album"
 
-# [GLOBAL]
-# This section contains common configuration options for all providers. You can set your defaults here
-# and then override each provider manually.
-# For example, you can set `enabled=false` here to disable all providers and then enable only the providers
-# you need.
-[global]
-# This option will enable/disable providers globally.
-enabled = true
+# Nombre de la carpeta para capturas cuyo GameID aún no está en game_ids.json ni en [games].
+unclassified_folder = "No Clasificado"
 
-# This option will attempt to download covers for the games it detects.
-# **Not all providers support this**, check the documentation.
-download_covers = true
+# (Opcional) Ruta a un archivo game_ids.json externo adicional al incluido en el ejecutable.
+# game_ids_path = "E:/Consolas/Nintendo Switch 2/game_ids.json"
 
-# [GALLERY]
-# This section is used to set up the gallery generation. Once all your media files are copied to the
-# destionation folder this will generate thumbnails and index.html in the folders so you can upload
-# your output folder to a static hosting and have your screenshots deployed in a nice and minimal gallery.
-# A video needs `ffmpeg` for its thumbnail, and `ffprobe` for its duration. Both ship in the ffmpeg package.
+# (Opcional) Carpetas dentro de album_path que el programa debe ignorar por completo.
+ignored_folders = []
+
+# [games]
+# (Opcional) Mapa manual de GameID (32 caracteres hex, con o sin la "L" final) -> Nombre de carpeta.
+# Tiene prioridad sobre los nombres auto-aprendidos y sobre game_ids.json.
+[games]
+# "A119678D05321755894AC7E1CF232539" = "Mi Juego Personalizado"
+
+# [gallery]
+# Genera una galería HTML estática dentro de subcarpetas separadas (`Galeria`) para no mezclar
+# archivos .html, .thumb.jpg ni .metadata.json con tus carpetas `Fotos` y `Videos`.
 [gallery]
-# Enables the gallery generation.
-create = false
+# Activa o desactiva la generación de la galería HTML.
+create = true
 
-# The title shown in the gallery
-site_title = "Games Screenshots"
+# Nombre de la subcarpeta donde se guardan index.html, miniaturas, metadatos y covers.
+folder_name = "Galeria"
 
-# Shows the duration of video clips in the gallery thumbnails
-# Can be disabled to improve performance when generating the gallery
+# Título principal de la galería.
+site_title = "Nintendo Switch 2 Album"
+
+# Muestra la duración de los videos en las miniaturas (requiere `ffprobe`).
 show_video_duration = true
 
-# Artibrary context available in the template, we provide some defaults the template included uses but
-# leave the room open for future improvements.
+# (Opcional) Carpeta con imágenes de portada nombradas como `<Nombre del Juego>.png` o `<GameID>.png` (.png/.jpg/.jpeg/.webp).
+# Solo se copian como `Galeria/cover.<ext>` si el juego aún no tiene una portada.
+# covers_path = "E:/Consolas/Nintendo Switch 2/Covers"
+
+# (Opcional) Imagen de portada por defecto si un juego no tiene `Galeria/cover.*` ni coincidencia en covers / covers_path.
+# default_cover = "E:/Consolas/Nintendo Switch 2/default_cover.png"
+
+# Si es true y el juego sigue sin `Galeria/cover.*`, genera `Galeria/cover.jpg` usando la captura más reciente del juego.
+# Nunca sobrescribe una portada que ya exista.
+auto_cover = false
+
+# (Opcional) Portadas específicas por juego o GameID (solo si el juego aún no tiene `Galeria/cover.*`).
+[gallery.covers]
+# "Xenoblade Chronicles 2" = "E:/Consolas/Nintendo Switch 2/Covers/xc2.png"
+
+# Contexto disponible en la plantilla HTML.
 [gallery.context]
-# This option will specify the title of the gallery.
-Title = "Games Screenshots"
-
-# This option will specify the author of the gallery.
-Author = "@fmartingr"
-
-# This option will specify the URL of the gallery.
-SiteURL = "http://screenshots.fmartingr.com"
-
-# This option will specify the footer text of the gallery.
-FooterText = "fmartingr's personal screenshot collection, copyright their respective companies. Be wary of spoilers!"
-
-# [PROVIDERS]
-# Providers configuration
-# This contains several subsections, one per supported provider.
-# Each provider comes with a `path` that points to the folder where the screenshots reside. In some cases this can be
-# set to `auto` (the default) to automatically determine the folder where the screenshots are. This is not compatible with
-# all providers or in platforms the games is not available.
-
-# DIABLO IV
-# The game names every screenshot Screenshot001.jpg, and it counts up from there.
-# The counter starts again on each computer, so the provider renames each file to
-# the date and the time it was written.
-[providers.diablo_4]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' reads the two folders the game writes to on Windows:
-# 'Pictures\Diablo IV' and 'Documents\Diablo IV\Screenshots'.
-path = "auto"
-
-# GUILD WARS 2
-# This provider needs `exiftool` on your system.
-[providers.guild_wars_2]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' will try to guess the path based on the platform.
-path = "auto"
-
-# MINECRAFT
-[providers.minecraft]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' will try to guess the path based on the platform.
-path = "auto"
-
-# HYTALE
-[providers.hytale]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' will try to guess the path based on the platform.
-path = "auto"
-
-# NINTENDO SWITCH 2
-# This provider reads the album straight off the console over MTP.
-# It needs `mtp-folders`, `mtp-files` and `mtp-connect`, which the libmtp package ships.
-#
-# Share the album before the run: on the console, open the album, press the button
-# that copies to a computer, and pick the computer. The console then appears on the
-# USB bus as 057e:2061.
-#
-# Only one program at a time can hold the console. Close your file manager, and eject
-# the console from it, or the run cannot read the album.
-#
-# Every capture keeps the name the console gave it, as in 2025060720031600_s.jpg.
-# A "_c" file is a copy of a capture that already exists somewhere else, so it is
-# never collected.
-[providers.nintendo_switch_2]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to an album folder that was already copied off
-# a console. Leave it as 'auto' to read the console over USB instead.
-path = "auto"
-
-# Album folders to skip.
-#
-# The console makes one album folder of its own for the captures taken outside a
-# game, as in the Home menu and the shop. It names that folder in the language the
-# console is set to, so the default below matches a console set to Spanish. Set your
-# own name here where it does not match.
-#
-# The list also drops a game you do not want. Set it to [] to collect every folder.
-ignored_folders = ["Otra carpeta"]
-
-# PLAYSTATION 4
-# This provider needs `exiftool` on your system.
-[providers.playstation4]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# This provider does not support auto-detection.
-path = ""
-
-# PLAYSTATION 5
-# This provider needs `ffprobe`, which the ffmpeg package ships.
-[providers.playstation5]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# This provider does not support auto-detection.
-path = ""
-
-# STEAM
-[providers.steam]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the Steam user data folder.
-# 'auto' will try to guess the path based on the platform.
-userdata_path = "auto"
-
-# This option will enable/disable downloading screenshots from the Steam online gallery.
-# For this to work you need to set up your user ID and API key below.
-online_gallery = false
-
-# This option will specify the Steam user ID. Check yours at https://steamdb.info/
-user_id = ""
-
-# This option will specify the Steam API key. Get yours at https://steamcommunity.com/dev/apikey
-api_key = ""
-
-# This option lists the Steam app IDs to skip. A game listed here gets no folder,
-# no screenshots and no cover. Use it for a demo, a tool, or any game you do not
-# want in your collection. The ID is the folder name under
-# `userdata/<user>/760/remote`, and it is also what the gallery shows as the title
-# when the name cannot be resolved.
-# ignored_games = ["4148250", "4597250"]
-
-# This option will specify names to use for games in the format:
-# "game id" = "Game name"
-# A name set here always takes precedence over the default Steam store name, so you can use it to both:
-#   - Override the default name of a game that is in the Steam store.
-#   - Name games that are not in the Steam store, like games you install on Steam to play with Proton or when
-#     you use Steam to launch other platforms games (Lutris, Epic Games Store, etc) to get screenshots from them.
-[providers.steam.custom_games]
-"1234567890" = "Custom Game"
-
-# WORLD OF WARCRAFT
-[providers.world_of_warcraft]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' will try to guess the path based on the platform.
-path = "auto"
-
-# XBOX GAME BAR
-# This provider needs `exiftool` on your system.
-[providers.xbox_game_bar]
-# Enable/disable the provider.
-enabled = false
-
-# This option will specify the path to the screenshots folder.
-# 'auto' will try to guess the path based on Windows.
-path = "auto"
+Title = "Nintendo Switch 2 Album"
+Author = ""
+SiteURL = ""
+FooterText = "Nintendo Switch 2 Album"
+RepoURL = "https://github.com/kiaraoki/switch2-screenshot-manager"
+RepoName = "Switch 2 Screenshot Manager"

@@ -8,10 +8,10 @@
         <!-- Open Graph meta tags -->
         <meta property="og:title" content="{{ .Title }}" />
         <meta property="og:type" content="website" />
-        {{ if .Node.Parent }}
-        <meta property="og:url" content="{{ .Context.SiteURL }}{{ .Node.GetWebPath }}" />
-        <meta property="og:image" content="{{ .Context.SiteURL }}{{ .Node.GetWebCoverPath }}" />
-        <meta property="og:description" content="{{ .Context.Author }}'s screenshots for {{ .Title }}" />
+        {{ if and .Node.Parent .Context.SiteURL }}
+        <meta property="og:url" content="{{ .Context.SiteURL }}/{{ .Node.LinkFrom $.Node.HTMLDir }}" />
+        {{ if (.Node.CoverFrom $.Node.HTMLDir) }}<meta property="og:image" content="{{ .Context.SiteURL }}/{{ .Node.CoverFrom $.Node.HTMLDir }}" />{{ end }}
+        <meta property="og:description" content="{{ if .Context.Author }}{{ .Context.Author }}'s screenshots for {{ .Title }}{{ else }}Screenshots for {{ .Title }}{{ end }}" />
         {{ end }}
 
         <style type="text/css">
@@ -262,12 +262,12 @@
     <body>
         <div class="content">
             <header>
-                <h1>{{ .Context.Author }}'s Videogames Screenshot Gallery</h1>
+                <h1>{{ if .Context.Title }}{{ .Context.Title }}{{ else if .SiteTitle }}{{ .SiteTitle }}{{ else }}{{ .Title }}{{ end }}</h1>
 
                 {{ if .Node.Parent }}
                 <ul class="breadcrumbs">
                     {{ range .Node.GetBreadcrumbs }}
-                    <li><a href="{{ .GetWebPath }}">{{ .Title }}</a></li>
+                    <li><a href="{{ .LinkFrom $.Node.HTMLDir }}">{{ .Title }}</a></li>
                     {{ end }}
                 </ul>
 
@@ -279,8 +279,11 @@
             <ul class="gallery">
                 {{ range .Node.Folders }} {{ if not .Empty}}
                 <li>
-                    <a href="{{ .GetWebPath }}">
-                        <img src="{{ .GetWebCoverPath }}" alt="{{ .Title }}" class="preview" />
+                    <a href="{{ .LinkFrom $.Node.HTMLDir }}">
+                        {{ $cover := .CoverFrom $.Node.HTMLDir }}
+                        {{ if $cover }}
+                        <img src="{{ $cover }}" alt="{{ .Title }}" class="preview" />
+                        {{ end }}
                         <span class="folder-title">{{ .Title }}</span>
                         {{ $imageCount := .GetImageCount }}
                         {{ $videoCount := .GetVideoCount }}
@@ -316,8 +319,8 @@
             <ul class="gallery files">
                 {{ range .Node.Files }}
                 <li data-kind="{{ .Kind }}" data-filename="{{ .Title }}">
-                    <a href="{{ .GetWebPath }}">
-                        <img src="{{ .GetThumbPath }}" class="preview {{ if eq .Kind "video" }}video{{ end }}" />
+                    <a href="{{ .MediaFrom $.Node.HTMLDir }}">
+                        <img src="{{ .ThumbFrom $.Node.HTMLDir }}" class="preview {{ if eq .Kind "video" }}video{{ end }}" />
                     </a>
                     {{ if eq .Kind "video" }}
                     <div class="overlay-video">
@@ -332,9 +335,9 @@
             </ul>
             {{ end }}
             <footer>
-                <p>{{ .Context.FooterText }}</p>
+                {{ if .Context.FooterText }}<p>{{ .Context.FooterText }}</p>{{ end }}
                 <p>Last updated: {{ .LastUpdated }}</p>
-                <p>Created using <a href="https://github.com/fmartingr/games-screenshot-manager">Games Screenshot Manager</a></p>
+                <p>Created using <a href="{{ if .Context.RepoURL }}{{ .Context.RepoURL }}{{ else }}https://github.com/kiaraoki/switch2-screenshot-manager{{ end }}">{{ if .Context.RepoName }}{{ .Context.RepoName }}{{ else }}Switch 2 Screenshot Manager{{ end }}</a></p>
             </footer>
         </div>
         <div class="lightbox">
@@ -397,7 +400,7 @@
                         video.currentTime = 0;
                     }
                     // Remove hash from URL without triggering scroll
-                    history.replaceState(null, null, ' ');
+                    history.replaceState(null, null, window.location.pathname + window.location.search);
                 }
 
                 // Find index by filename

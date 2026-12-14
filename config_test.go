@@ -10,154 +10,102 @@ import (
 )
 
 func TestConfigLoad(t *testing.T) {
-	// Create a temporary test config file
 	tmpDir := t.TempDir()
 	testConfigPath := filepath.Join(tmpDir, "test_config.toml")
 
 	testConfig := `
-output_path = "test_output"
-[global]
-download_covers = true
+album_path = "E:/Consolas/Nintendo Switch 2/Album"
+unclassified_folder = "Sin Clasificar"
+game_ids_path = "custom_ids.json"
+ignored_folders = ["Backup"]
+
+[games]
+"A119678D05321755894AC7E1CF232539L" = "Mi Juego"
 
 [gallery]
 create = true
+folder_name = "Galeria"
+site_title = "Mi Album"
+show_video_duration = false
+covers_path = "C:/Covers"
+default_cover = "C:/default.png"
+auto_cover = true
 
-[providers.guild_wars_2]
-path = "test_gw2_path"
+[gallery.covers]
+"Xenoblade Chronicles 2" = "C:/xc2.png"
 
-[providers.minecraft]
-path = "test_minecraft_path"
-
-[providers.steam]
-userdata_path = "test_steam_userdata"
-recordings_path = "test_steam_recordings"
-custom_games = { "1234567890" = "Test Game" }
-ignored_games = ["4148250", "4597250"]
+[gallery.context]
+Title = "Mi Album"
+FooterText = "Switch 2"
 `
 
-	err := os.WriteFile(testConfigPath, []byte(testConfig), 0644)
+	err := os.WriteFile(testConfigPath, []byte(testConfig), 0o644)
 	require.NoError(t, err)
 
-	// Test loading the config
 	config, err := NewConfig(testConfigPath)
 	require.NoError(t, err)
 
-	// Test global settings
-	require.Equal(t, "test_output", config.OutputPath)
-	require.True(t, config.Global.DownloadCovers)
+	require.Equal(t, "E:/Consolas/Nintendo Switch 2/Album", config.AlbumPath)
+	require.Equal(t, "Sin Clasificar", config.UnclassifiedFolder)
+	require.Equal(t, "custom_ids.json", config.GameIDsPath)
+	require.Equal(t, []string{"Backup"}, config.IgnoredFolders)
+	require.Equal(t, "Mi Juego", config.Games["A119678D05321755894AC7E1CF232539L"])
 	require.False(t, config.DryRun)
 
-	// Test gallery settings
 	require.True(t, config.Gallery.Create)
+	require.Equal(t, "Galeria", config.Gallery.FolderName)
+	require.Equal(t, "Mi Album", config.Gallery.SiteTitle)
+	require.False(t, config.Gallery.ShowVideoDuration)
+	require.Equal(t, "C:/Covers", config.Gallery.CoversPath)
+	require.Equal(t, "C:/default.png", config.Gallery.DefaultCover)
+	require.True(t, config.Gallery.AutoCover)
+	require.Equal(t, "C:/xc2.png", config.Gallery.Covers["Xenoblade Chronicles 2"])
+	require.Equal(t, "Mi Album", config.Gallery.Context["Title"])
+}
 
-	// Test provider settings
-	require.Equal(t, "test_gw2_path", config.Providers.GuildWars2.GetPath())
-	require.Equal(t, "test_minecraft_path", config.Providers.Minecraft.GetPath())
-	require.Equal(t, "test_steam_userdata", config.Providers.Steam.GetPath())
-	require.Equal(t, "test_steam_recordings", config.Providers.Steam.RecordingsPath)
-	require.True(t, config.Providers.Steam.IsEnabled(), "Steam provider should be enabled by default")
-	require.Len(t, config.Providers.Steam.CustomGames, 1)
-	require.Equal(t, "Test Game", config.Providers.Steam.CustomGames["1234567890"])
-	require.Equal(t, []string{"4148250", "4597250"}, config.Providers.Steam.IgnoredGames)
+func TestConfigDefaultsAndFallback(t *testing.T) {
+	tmpDir := t.TempDir()
+	testConfigPath := filepath.Join(tmpDir, "minimal.toml")
+
+	err := os.WriteFile(testConfigPath, []byte(`album_path = "/tmp/album"`), 0o644)
+	require.NoError(t, err)
+
+	config, err := NewConfig(testConfigPath)
+	require.NoError(t, err)
+
+	require.Equal(t, "/tmp/album", config.AlbumPath)
+	require.Equal(t, "No Clasificado", config.UnclassifiedFolder)
+	require.True(t, config.Gallery.Create)
+	require.Equal(t, "Galeria", config.Gallery.FolderName)
+	require.True(t, config.Gallery.ShowVideoDuration)
+	require.False(t, config.Gallery.AutoCover)
+	require.NotNil(t, config.Games)
+	require.NotNil(t, config.Gallery.Covers)
+	require.NotNil(t, config.Gallery.Context)
 }
 
 func TestConfigSave(t *testing.T) {
-	// Create a test config
-	config := &Config{
-		OutputPath: "test_output",
-		Gallery: GalleryConfig{
-			Create: true,
-		},
-		Providers: Providers{
-			GuildWars2: ProviderConfig{
-				Path: &[]string{"test_gw2_path"}[0],
-			},
-			Steam: SteamConfig{
-				UserDataPath:   "test_steam_userdata",
-				RecordingsPath: "test_steam_recordings",
-				CustomGames: map[string]string{
-					"1234567890": "Test Game",
-				},
-			},
-		},
-	}
+	config := &Config{}
+	config.Defaults()
+	config.AlbumPath = "test_album"
+	config.Games["71C5CA031243C6E610F4DA12353CB73B"] = "Xenoblade Chronicles 2"
+	config.Gallery.AutoCover = true
 
-	// Save to temporary file
 	tmpDir := t.TempDir()
 	testConfigPath := filepath.Join(tmpDir, "test_config.toml")
 
 	err := config.Save(testConfigPath)
 	require.NoError(t, err)
 
-	// Read back the saved file
 	savedData, err := os.ReadFile(testConfigPath)
 	require.NoError(t, err)
 
-	// Create a new config and load the saved data
 	newConfig := &Config{}
 	err = toml.Unmarshal(savedData, newConfig)
 	require.NoError(t, err)
 
-	// Compare the configs
-	require.Equal(t, config.OutputPath, newConfig.OutputPath)
-	require.Equal(t, config.Gallery.Create, newConfig.Gallery.Create)
-	require.Equal(t, config.Providers.GuildWars2.GetPath(), newConfig.Providers.GuildWars2.GetPath())
-	require.Equal(t, config.Providers.Steam.GetPath(), newConfig.Providers.Steam.GetPath())
-}
-
-func TestConfigInheritance(t *testing.T) {
-	// Create a test config with inheritance
-	testConfig := `
-output_path = "global_output"
-
-[global]
-download_covers = true
-
-[providers.guild_wars_2]
-enabled = false
-path = "gw2_path"
-output_path = "gw2_output"
-download_covers = false
-
-[providers.minecraft]
-path = "minecraft_path"
-`
-
-	tmpDir := t.TempDir()
-	testConfigPath := filepath.Join(tmpDir, "test_config.toml")
-
-	err := os.WriteFile(testConfigPath, []byte(testConfig), 0644)
-	require.NoError(t, err)
-
-	// Load the config
-	config, err := NewConfig(testConfigPath)
-	require.NoError(t, err)
-
-	// Test inheritance in GuildWars2 config
-	require.Equal(t, "gw2_path", config.Providers.GuildWars2.GetPath())
-	require.False(t, config.Providers.GuildWars2.IsEnabled())
-	require.False(t, config.DryRun)
-
-	// Test inheritance in Minecraft config (should inherit from global)
-	require.Equal(t, "minecraft_path", config.Providers.Minecraft.GetPath())
-	require.True(t, config.Global.DownloadCovers)
-}
-
-func TestConfigMerge(t *testing.T) {
-	config := &Config{
-		Global: GlobalConfig{
-			DownloadCovers: true,
-		},
-		Providers: Providers{
-			GuildWars2: ProviderConfig{
-				Enabled: Ptr(false),
-				Path:    Ptr("gw2_path"),
-			},
-		},
-	}
-
-	config.Providers.GuildWars2.Merge(&config.Global)
-
-	require.False(t, config.Providers.GuildWars2.IsEnabled())
-	require.True(t, *config.Providers.GuildWars2.DownloadCovers)
+	require.Equal(t, config.AlbumPath, newConfig.AlbumPath)
+	require.Equal(t, config.Gallery.FolderName, newConfig.Gallery.FolderName)
+	require.Equal(t, config.Gallery.AutoCover, newConfig.Gallery.AutoCover)
+	require.Equal(t, config.Games["71C5CA031243C6E610F4DA12353CB73B"], newConfig.Games["71C5CA031243C6E610F4DA12353CB73B"])
 }

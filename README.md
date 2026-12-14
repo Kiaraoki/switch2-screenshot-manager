@@ -1,184 +1,264 @@
-> [!IMPORTANT]
-> **This project is not going to be actively maintaned anymore. I will review PRs or let contributors into it if needed, but my efforts are going into a replacement of this: [Gaming Memories](https://fmartingr.github.io/gaming-memories)**
+# Nintendo Switch 2 Album Manager
 
-# Games Screenshot Manager
-A simple tool to collect and sort games screenshots from different platforms.
+Organizador local de capturas y videos para álbumes de **Nintendo Switch 2** copiados desde la tarjeta microSD, con generador de galería HTML estática en subcarpetas separadas (`Galeria`).
 
-## Features
+---
 
-- Collect screenshots taken from different platforms/games. See [Supported providers](#supported-providers) for the list of supported providers.
-  - **Steam**
-  - **Diablo IV**
-  - **Guild Wars 2**
-  - **Hytale**
-  - **Minecraft**
-  - **Nintendo Switch 2**
-  - **PlayStation 4**
-  - **PlayStation 5**
-  - **World of Warcraft**
-  - **Xbox Game Bar**
-- Automatically organize screenshots by platform and game in chronological order.
-- Download covers for the games in some providers automatically.
-- Generate a gallery of the screenshots. ([check mine](https://screenshots.fmartingr.com))
+## ¿Qué hace este programa?
 
-## Quickstart
+1. **Reconoce el formato real de la tarjeta SD de Switch y Switch 2**:
+   - Lee archivos con el patrón `YYYYMMDDHHMMSSII-<GameID_32_HEX>[L].jpg` y `.mp4` (por ejemplo, `2026111713323000-C7AB5EB5BC593814C18959860F3600AEL.mp4`), **conservando siempre sus nombres originales**.
+   - Normaliza los *Game IDs* con o sin la `L` final para unificar capturas de juegos de Switch 1 y Switch 2 bajo una misma carpeta.
+2. **Organiza todo directamente en tu carpeta `Album` (*in-place*)**:
+   - Separa automáticamente imágenes y videos en `<Juego>\Fotos` y `<Juego>\Videos`.
+   - Clasifica capturas que estén en `No Clasificado`, sueltas en la raíz de un juego o en carpetas crudas de fecha (`YYYY\MM\DD`) copiadas de la microSD.
+   - Respeta los nombres de carpeta que ya creaste manualmente (por ejemplo, `Mario and Sonic Tokyo 2020`) y consulta la base embebida `game_ids.json` + tus reglas en `config.toml`.
+   - Elimina duplicados idénticos (comparando tamaño y SHA-1) y limpia carpetas vacías.
+3. **Genera una galería HTML separada y portátil (`Galeria`)**:
+   - Guarda `index.html`, miniaturas `*.thumb.jpg`, metadatos `*.metadata.json` y portadas `cover.*` exclusivamente dentro de `Album\Galeria` y `Album\<Juego>\Galeria`.
+   - Tus carpetas `Fotos` y `Videos` permanecen **100 % limpias**.
+   - Usa rutas relativas para que puedas abrir `Album\Galeria\index.html` con doble clic en tu navegador o subir toda la carpeta `Album` a un hosting estático.
+4. **Actualiza todas tus portadas (`cover.png`) de golpe**:
+   - Con `reload-covers`, puedes colocar o reemplazar `cover.png` (o `.jpg`, `.jpeg`, `.webp`) directamente en las carpetas `Galeria` de los juegos que quieras y regenerar los HTML al instante, sin volver a procesar miniaturas.
 
-### Installation
+---
 
-```
-go install github.com/fmartingr/games-screenshot-manager/cmd/games-screenshot-manager@latest
-```
+## Estructura resultante
 
-Or get the latest binary build from the [releases page](https://github.com/fmartingr/games-screenshot-manager/releases)
-
-### Configuration
-
-Create a configuration file following the [example config](./config.example.toml).
-
-The file contains a step by step guide to set up each section, go through the file and set up the features you want to use.
-
-### Usage
-
-Run the `games-screenshot-manager` command:
-
-```
-games-screenshot-manager -config ./config.toml
-```
-
-Check the setup before a run with the `doctor` subcommand:
-
-```
-games-screenshot-manager doctor -config ./config.toml
+```text
+Album/
+├── Galeria/
+│   └── index.html                  # Índice general con todos tus juegos
+├── Xenoblade Chronicles 2/
+│   ├── Fotos/
+│   │   └── 2026081421245900-71C5CA031243C6E610F4DA12353CB73BL.jpg
+│   ├── Videos/
+│   │   └── 2026101112010300-71C5CA031243C6E610F4DA12353CB73BL.mp4
+│   └── Galeria/
+│       ├── index.html              # Galería del juego (con filtro Fotos/Clips y orden)
+│       ├── cover.png               # Portada del juego (opcional)
+│       ├── 2026081421245900-71C5CA031243C6E610F4DA12353CB73BL.jpg.thumb.jpg
+│       ├── 2026101112010300-71C5CA031243C6E610F4DA12353CB73BL.mp4.thumb.jpg
+│       └── 2026101112010300-71C5CA031243C6E610F4DA12353CB73BL.mp4.metadata.json
+└── No Clasificado/                 # Solo si aparece algún GameID nuevo sin registrar
+    ├── Fotos/
+    └── Videos/
 ```
 
-It reports the enabled providers, the paths they read, and the external programs they need. It changes no file, and it exits 1 when a check fails.
+---
 
-If no `-config` flag is provided, the binary will look for a `config.toml` file in the user configuration directory, which varies by system:
+## Requisitos
 
-- Linux: `$XDG_CONFIG_HOME/games-screenshot-manager/config.toml`
-- Windows: `%APPDATA%\games-screenshot-manager\config.toml`
-- macOS: `~/Library/Application Support/games-screenshot-manager/config.toml`
+- **Compilación desde código fuente** (si quieres generar el `.exe` por tu cuenta): [Go 1.24+](https://go.dev/).
+- **Opcionales (recomendados para videos `.mp4`)**:
+  - `ffmpeg`: genera miniaturas para los clips de video.
+  - `ffprobe`: muestra la duración de cada clip en la galería.
+  - En Windows puedes instalar ambos fácilmente con `winget install yt-dlp.FFmpeg`.
 
-## Supported providers
+---
 
-### Diablo IV
+## Instalación y configuración inicial
 
-- **Supported platforms**: Windows (other platforms require a custom path)
-- **Screenshots**: Yes
-- **Clips**: Not supported by the game
-- **Recordings**: Not supported by the game
+### 1. Compilar el ejecutable
 
-The game names every screenshot `Screenshot001.jpg`, and it counts up from there. The counter starts again on each computer, so one name stands for two different screenshots across two computers. Each file is therefore renamed to the date and the time it was written.
+```powershell
+go build -o build\games-screenshot-manager.exe ./cmd/games-screenshot-manager
+```
 
-Two screenshots taken in one second still meet under one name. The hash of the second file then goes into its name, so nothing is lost.
+### 2. Preparar tu `Album` y `config.toml`
 
-The date comes from the time the file was written, because the game writes no capture date into the file. Copy the folder with a tool that keeps the timestamps, such as `rsync -t`, `cp -p` or `robocopy`. A plain copy sets the time of the copy on every file, and the screenshots are then named after the day you moved them.
+1. Copia manualmente el contenido de la tarjeta microSD (`Nintendo\Album`) a la carpeta donde quieras mantener tu colección (por ejemplo, `E:\Consolas\Nintendo Switch 2\Album`). El programa **nunca** copia desde la SD directamente.
+2. Copia `config.example.toml` como `config.toml` junto al ejecutable (o en la carpeta desde donde ejecutas los comandos).
+   - Si no pasas `-config`, el programa busca `config.toml` automáticamente en:
+     1. El directorio actual (`.\config.toml`).
+     2. La carpeta donde está el `.exe`.
+     3. `%APPDATA%\games-screenshot-manager\config.toml` (en Windows).
+3. Edita `album_path` en `config.toml`:
 
-`auto` reads the two folders the game writes to on Windows: `Pictures\Diablo IV` and `Documents\Diablo IV\Screenshots`. A folder that is not there is skipped. Set `path` for any other platform, as in a copy of the folder or a Proton prefix.
+```toml
+album_path = "E:/Consolas/Nintendo Switch 2/Album"
+unclassified_folder = "No Clasificado"
+ignored_folders = []
 
-### Guild Wars 2
+[games]
+# Si algún día aparece un juego nuevo sin clasificar, añade su ID de 32 caracteres aquí:
+# "A119678D05321755894AC7E1CF232539" = "Nombre del Juego"
 
-- **Supported platforms**: Windows (other platforms require a custom path)
-- **Screenshots**: Yes
-- **Clips**: Not supported by the game
-- **Recordings**: Not supported by the game
+[gallery]
+create = true
+folder_name = "Galeria"
+site_title = "Nintendo Switch 2 Album"
+show_video_duration = true
+auto_cover = false
+```
 
-### Hytale
+---
 
-- **Supported platforms**: macOS, Linux
-- **Screenshots**: Yes
-- **Clips**: Not supported by the game
-- **Recordings**: Not supported by the game
-- **Covers**: Yes, provided by us.
+## Guía de uso paso a paso
 
-### Minecraft
+### 1. Verificar tu configuración (`doctor`)
 
-- **Supported platforms**: Windows, macOS, Linux (launcher) and Linux (flatpak).
-- **Screenshots**: Yes
-- **Clips**: Not supported by the game
-- **Recordings**: Not supported by the game
+Comprueba rutas, `ffmpeg`/`ffprobe`, cantidad de capturas pendientes y posibles Game IDs desconocidos **sin modificar ningún archivo**:
 
-### Nintendo Switch 2
+```powershell
+.\build\games-screenshot-manager.exe doctor
+```
 
-- **Supported platforms**: Linux, to find the console over USB. Any platform with a custom path.
-- **Screenshots**: Yes
-- **Clips**: Yes
-- **Recordings**: Not supported by the console
-- **Covers**: No
+### 2. Previsualizar cambios (`-dry-run`)
 
-The console shares its album over MTP. Open the album on the console, copy it to a computer, and pick this computer. The console then appears on the USB bus as `057e:2061`, and the run finds it on its own.
+Muestra exactamente qué archivos se moverían o migrarían sin tocar el disco:
 
-Every capture keeps the name the console gave it, as in `2025060720031600_s.jpg`. A `_c` file is a copy of a capture that already exists somewhere else, so it is never collected. A capture the output folder already holds stays on the console, so every run after the first one is quick.
+```powershell
+.\build\games-screenshot-manager.exe -dry-run
+```
 
-The console makes one album folder of its own for the captures taken outside a game. It names that folder in the language the console is set to, so the name lives in `ignored_folders` in [the config file](./config.example.toml) rather than in the code. The same list drops a game you do not want.
+### 3. Organizar el álbum y generar la galería
 
-Only one program at a time can hold an MTP device, and a desktop file manager takes the console as soon as it appears. Close the file manager, and eject the console from it, before the run.
+Ejecuta el programa normalmente para mover todas las capturas a `<Juego>\Fotos` y `<Juego>\Videos`, generar las miniaturas faltantes y construir los archivos `index.html` dentro de `Galeria`:
 
-A program that dies while it holds the console leaves the session open, and nothing can read the album after that. Unplug the cable, plug it back, and share the album again.
+```powershell
+.\build\games-screenshot-manager.exe
+```
 
-Set `path` to read an album folder that was already copied off a console, on any platform.
+*(Si tienes `config.toml` en otra ubicación, pasa `-config "C:\ruta\config.toml"` en cualquiera de los comandos).*
 
-### PlayStation 4
+### 4. Abrir la galería
 
-- **Supported platforms**: None, requires a custom path.
-- **Screenshots**: Yes
-- **Clips**: Yes (30s videos)
-- **Recordings**: Not supported by the game
+Abre `E:\Consolas\Nintendo Switch 2\Album\Galeria\index.html` directamente en tu navegador (doble clic).  
+Dentro de cada juego podrás filtrar entre **All**, **Screenshots** y **Clips**, ordenar cronológicamente y abrir fotos o videos en pantalla completa (lightbox con soporte de teclado y gestos táctiles).
 
-### PlayStation 5
+---
 
-- **Supported platforms**: None, requires a custom path.
-- **Screenshots**: Yes
-- **Clips**: Yes (30s videos)
-- **Recordings**: Not supported by the game
+## Gestión de portadas (`cover.png`)
 
-### Steam
+Si un juego no tiene archivo `cover.*`, la galería usará automáticamente la miniatura de su captura más reciente para que nunca haya imágenes rotas.
 
-- **Supported platforms**: Windows, macOS and Linux.
-- **Screenshots**: Yes
-- **Clips**: No
-- **Recordings**: No
-- **Covers**: Yes, auto-downloads the header from Steam
+### Opción recomendada: Recargar todas las portadas de golpe (`reload-covers`)
 
-Games can be skipped with `ignored_games` in [the config file](./config.example.toml), which takes a list of Steam app IDs. A skipped game gets no folder, no screenshots and no cover.
+Cada vez que agregues o cambies manualmente `cover.png` (o `.jpg`, `.jpeg`, `.webp`) dentro de `Album\<Juego>\Galeria\cover.png` (o incluso si dejaste `cover.png` en la raíz `Album\<Juego>\cover.png`):
 
-Game names come from the Steam app list. That list holds no demo, so the name of a demo is asked of the Steam store one app ID at a time, and the answer is cached.
+```powershell
+.\build\games-screenshot-manager.exe reload-covers
+```
 
-Screenshots you published to the Steam online gallery are downloaded as well. Set `online_gallery = true`, `user_id` and `api_key` under `[providers.steam]` in [the config file](./config.example.toml).
+*(También funciona como bandera: `.\build\games-screenshot-manager.exe -reload-covers`).*
 
-### World of Warcraft
+¿Qué hace `reload-covers`?
+- Revisa todas las carpetas de juegos en tu `album_path`.
+- Detecta cada `Galeria\cover.*` existente (y si dejaste un `cover.*` suelto en la raíz del juego, lo mueve a `Galeria\`).
+- Aplica portadas configuradas en `covers_path`, `[gallery.covers]` o `default_cover` en los juegos que todavía no tengan portada (o en todos si agregas `-overwrite`).
+- Regenera los `index.html` en segundos **sin regenerar miniaturas**, añadiendo un parámetro `?v=<timestamp>` a las URLs para que el navegador muestre la portada nueva al instante sin problemas de caché.
+- Te informa al final qué juegos aún usan miniatura de vista previa por no tener portada personalizada.
 
-- **Supported platforms**: Windows, macOS. (Other platforms require a custom path)
-- **Screenshots**: Yes
-- **Clips**: Not supported by the game
-- **Recordings**: Not supported by the game
+### Opción alternativa: Carpeta central de portadas (`covers_path`)
 
-### Xbox Game Bar
+En `config.toml`, puedes apuntar `covers_path` a una carpeta con archivos llamados `<Nombre del Juego>.png` o `<GameID>.png` (soporta `.png`, `.jpg`, `.jpeg`, `.webp`). Al ejecutar el programa o `reload-covers`, copiará automáticamente las portadas faltantes sin sobrescribir las existentes (usa `-overwrite` si quieres forzar el reemplazo desde la configuración).
 
-- **Supported platforms**: Windows only.
-- **Screenshots**: Yes
-- **Clips**: No
-- **Recordings**: No
+### Opción por comando individual (`cover`)
 
-## Requirements
+Para asignar o reemplazar una portada puntual desde otra ubicación:
 
-Each program is needed only by the features that call it. Run `games-screenshot-manager doctor` to see which ones your configuration needs.
+```powershell
+# Agrega la portada solo si no existe ninguna en Galeria\
+.\build\games-screenshot-manager.exe cover "Xenoblade Chronicles 2" "C:\Descargas\xc2.png"
 
-| Program | Package | Needed by |
-| --- | --- | --- |
-| `exiftool` | [exiftool](https://exiftool.org/) | **PlayStation 4**, **Guild Wars 2** and **Xbox Game Bar**, to read the capture date from a screenshot. (Using the [barasher/go-exiftool library](https://github.com/barasher/go-exiftool)) |
-| `ffprobe` | ffmpeg | **PlayStation 5**, to read the length of a clip. The gallery also uses it to show that length. |
-| `ffmpeg` | ffmpeg | The gallery, to make the thumbnail for a video. |
-| `mtp-folders`, `mtp-files`, `mtp-connect` | [libmtp](https://libmtp.sourceforge.net/) | **Nintendo Switch 2**, to list the album on the console and copy the captures off it. |
+# Reemplaza una portada existente
+.\build\games-screenshot-manager.exe cover -overwrite "Xenoblade Chronicles 2" "C:\Descargas\xc2_nueva.png"
+```
 
-## What about the first Nintendo Switch?
+---
 
-This project initially started as a Nintendo Switch helper to import and properly organize Switch screenshots since their system was a mess, but Nintendo improved this over the years and now we can use Android File Transfer to easily get the screenshots from a Nintendo Switch with the proper game name as folder name and the screenshots sorted by date.
+## Cómo actualizar la galería cuando agregas, borras o renombras juegos/capturas
 
-For more information about this, [read this issue](https://github.com/RenanGreca/Switch-Screenshots/issues/46)
+El programa es **incremental**: no vuelve a generar miniaturas ni metadatos que ya existen, así que actualizar una galería existente tarda una fracción de segundo para los juegos sin cambios.
 
-The Nintendo Switch 2 has [a provider of its own](#nintendo-switch-2), which reads the console over USB.
+Puedes ejecutar:
 
-## License
+```powershell
+.\build\games-screenshot-manager.exe update
+```
 
-See [LICENSE](LICENSE).
+*(También funciona con `.\build\games-screenshot-manager.exe -update` o ejecutando `.\build\games-screenshot-manager.exe` directamente).*
+
+Qué ocurre en cada caso:
+
+- **Si agregas nuevas fotos o videos** (en `No Clasificado`, en `YYYY\MM\DD` o dentro de `<Juego>\Fotos` / `<Juego>\Videos`): los organiza en su carpeta correspondiente y **solo genera miniaturas y duración para los archivos nuevos**; todo lo demás se reutiliza al instante.
+- **Si borras fotos, videos o la carpeta completa de un juego**:
+  - Elimina la entrada del juego en `Album\Galeria\index.html` si borraste la carpeta o si ya no quedan capturas.
+  - Limpia automáticamente los archivos `.thumb.jpg` y `.metadata.json` huérfanos dentro de `<Juego>\Galeria\` (y los `index.html` obsoletos si vaciaste un juego).
+- **Si cambias el nombre de la carpeta de un juego** (en el Explorador de Windows o mediante `[games]` en `config.toml`):
+  - Si la renombraste manualmente en `Album`, el programa respeta el nuevo nombre, conserva todas sus miniaturas y su `cover.png` sin regenerar nada, y actualiza el título y los enlaces en los `index.html`.
+  - Si cambiaste el nombre en `[games]` dentro de `config.toml`, mueve las capturas, sus miniaturas, metadatos y `cover.*` a la nueva carpeta y limpia la anterior.
+
+---
+
+## Cómo importar un volcado crudo de la microSD (`Nintendo\Album`) y solo ordenar primero (`sort`)
+
+Si copias la carpeta `Nintendo\Album` (o sus carpetas `2025`, `2026`, etc.) directamente desde tu microSD y la pegas dentro de `E:\Consolas\Nintendo Switch 2\Album`:
+
+- El programa detecta automáticamente las carpetas `Nintendo\Album\YYYY\MM\DD` o `Album\YYYY\MM\DD` o `YYYY\MM\DD`.
+- Clasifica cada captura y video en `<Juego>\Fotos` y `<Juego>\Videos`.
+- Si una foto o video ya existía en tu colección (por ejemplo, si no borraste capturas antiguas de la microSD), **elimina el duplicado de la carpeta temporal automáticamente** en lugar de duplicarlo.
+- Limpia al final las carpetas vacías `Nintendo`, `Album` y `YYYY\MM\DD`.
+
+Si quieres **solo ordenar las fotos y videos primero** sin tocar ni actualizar todavía la galería HTML, ejecuta:
+
+```powershell
+# Previsualizar qué se movería o deduplicaría
+.\build\games-screenshot-manager.exe sort -dry-run
+
+# Solo ordenar los archivos (sin actualizar la galería)
+.\build\games-screenshot-manager.exe sort
+```
+
+*(También puedes usar `organize` o la bandera `-only-organize`)*.
+
+Cuando ya estés conforme con el orden de tus carpetas, actualiza la galería con:
+
+```powershell
+.\build\games-screenshot-manager.exe update
+```
+
+---
+
+## Otros comandos útiles
+
+| Comando | Descripción |
+| --- | --- |
+| `.\build\games-screenshot-manager.exe refresh-html` | Regenera al instante solo los `index.html` (ideal tras editar `FooterText`, `RepoURL`, `RepoName` o el título en `config.toml`) sin tocar miniaturas ni ordenar archivos. |
+| `.\build\games-screenshot-manager.exe sort` | Solo ordena y deduplica capturas (ideal tras pegar `Nintendo\Album` de la microSD) sin tocar la galería. |
+| `.\build\games-screenshot-manager.exe sort -dry-run` | Simula `sort` sin mover ni borrar archivos. |
+| `.\build\games-screenshot-manager.exe update` | Organiza cambios nuevos y actualiza la galería de forma incremental. |
+| `.\build\games-screenshot-manager.exe update -dry-run` | Previsualiza una actualización incremental sin modificar archivos. |
+| `.\build\games-screenshot-manager.exe -only-build-gallery` | Omite la organización de archivos y solo actualiza la galería (miniaturas nuevas, huérfanos y HTML). |
+| `.\build\games-screenshot-manager.exe reload-covers -dry-run` | Simula la recarga de portadas sin modificar archivos. |
+| `.\build\games-screenshot-manager.exe -log debug` | Muestra logs detallados paso a paso. |
+
+### Personalizar el pie de página (`[gallery.context]`)
+
+En `config.toml` puedes editar el texto y el enlace del repositorio en `[gallery.context]` y aplicar el cambio al instante con `refresh-html`:
+
+```toml
+[gallery.context]
+Title = "Nintendo Switch 2 Album"
+FooterText = "Álbum de Kiaraoki de su Nintendo Switch 2"
+RepoURL = "https://github.com/kiaraoki/switch2-screenshot-manager"
+RepoName = "Switch 2 Screenshot Manager"
+```
+
+```powershell
+.\build\games-screenshot-manager.exe refresh-html
+```
+
+---
+
+## Qué hacer si aparece un Game ID desconocido en el futuro
+
+Cuando salga un juego nuevo de Nintendo Switch 2 cuyo ID aún no esté en `game_ids.json`:
+
+1. El programa dejará sus capturas ordenadas en `No Clasificado\Fotos` y `No Clasificado\Videos` y te mostrará el Game ID de 32 caracteres en consola (o en `doctor`).
+2. Puedes resolverlo de tres maneras:
+   - Agregar `"<GAME_ID>" = "<Nombre del Juego>"` en la sección `[games]` de tu `config.toml`.
+   - O crear la carpeta `Album\<Nombre del Juego>\Fotos` y mover una captura allí (el programa aprenderá ese nombre automáticamente para el resto).
+   - O añadirlo a `game_ids.json` y recompilar.
+3. Vuelve a ejecutar `games-screenshot-manager.exe` y todas las capturas restantes de ese juego se moverán automáticamente.

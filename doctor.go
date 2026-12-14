@@ -6,33 +6,35 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strings"
 )
+
+// Requirement describes an optional or required external program.
+type Requirement struct {
+	Binary      string
+	Package     string
+	Reason      string
+	Optional    bool
+	Degradation string
+}
 
 // CheckStatus is the outcome of one check.
 type CheckStatus string
 
 const (
-	// CheckOK reports a check that passed.
-	CheckOK CheckStatus = "ok"
-	// CheckWarn reports a run that works with a feature off or degraded.
+	CheckOK   CheckStatus = "ok"
 	CheckWarn CheckStatus = "warn"
-	// CheckFail reports an enabled provider that cannot work.
 	CheckFail CheckStatus = "fail"
 )
 
-// The sections of the report, in the order they are printed.
 const (
 	scopeConfig       = "config"
-	scopeProviders    = "providers"
-	scopeDependencies = "dependencies"
+	scopeAlbum        = "album"
 	scopeGallery      = "gallery"
+	scopeDependencies = "dependencies"
 )
 
-// The ANSI codes the report is painted with. A status is easier to find by its
-// colour than by its word.
 const (
 	ansiReset  = "\x1b[0m"
 	ansiBold   = "\x1b[1m"
@@ -41,12 +43,8 @@ const (
 	ansiYellow = "\x1b[33m"
 )
 
-// painter writes the ANSI codes, or nothing at all when the output takes no
-// colour.
 type painter bool
 
-// paint wraps text in the codes. Pad the text before it is painted, because a
-// code counts as a character to a width verb such as %-4s.
 func (p painter) paint(text string, codes ...string) string {
 	if !p || len(codes) == 0 {
 		return text
@@ -55,7 +53,6 @@ func (p painter) paint(text string, codes ...string) string {
 	return strings.Join(codes, "") + text + ansiReset
 }
 
-// statusColor is the colour of one status.
 func statusColor(status CheckStatus) string {
 	switch status {
 	case CheckOK:
@@ -67,8 +64,6 @@ func statusColor(status CheckStatus) string {
 	}
 }
 
-// takesColor reports a writer that shows the codes: a terminal, with NO_COLOR
-// unset. See https://no-color.org
 func takesColor(w io.Writer) bool {
 	if _, set := os.LookupEnv("NO_COLOR"); set {
 		return false
@@ -87,7 +82,7 @@ func takesColor(w io.Writer) bool {
 	return info.Mode()&os.ModeCharDevice != 0
 }
 
-// CheckResult is one line of the report.
+// CheckResult is one line of the doctor report.
 type CheckResult struct {
 	Scope  string
 	Name   string
@@ -96,43 +91,11 @@ type CheckResult struct {
 	Remedy string
 }
 
-// lookPath finds a program on the system. It is a var, so a test can replace
-// it with a stub.
+// lookPath finds a program on the system. It is a var so tests can stub it.
 var lookPath = exec.LookPath
 
-// doctorProvider is what the doctor knows about one provider from the config
-// alone, without building it.
-type doctorProvider struct {
-	name string
-	// path is what the config asks for. "auto" and "" mean the provider finds
-	// its own path.
-	path string
-	// autoPath reports a provider that can find its own path. A provider
-	// without one needs a path in the config.
-	autoPath bool
-	// autoPlatforms are the values of runtime.GOOS where the provider finds
-	// its own path. It is read only for a provider that carries autoPath, and
-	// an empty list there means every platform.
-	autoPlatforms []string
-}
-
-// findsPathHere reports a provider that finds its own path on this host.
-func (p doctorProvider) findsPathHere() bool {
-	if len(p.autoPlatforms) == 0 {
-		return true
-	}
-
-	for _, platform := range p.autoPlatforms {
-		if platform == runtime.GOOS {
-			return true
-		}
-	}
-
-	return false
-}
-
-// RunDoctor checks the configuration and the system. It writes no file, it
-// creates no directory, and it runs no provider.
+// RunDoctor checks the configuration, album directory, GameID catalog, gallery
+// settings, and external dependencies without modifying anything on disk.
 func RunDoctor(config *Config, configPath string) []CheckResult {
 	results := []CheckResult{{
 		Scope:  scopeConfig,
@@ -141,12 +104,15 @@ func RunDoctor(config *Config, configPath string) []CheckResult {
 		Detail: configPath,
 	}}
 
-	results = append(results, checkOutputPath(config))
-	results = append(results, checkProviders(config)...)
-	results = append(results, checkGallery(config)...)
+	albumCheck, albumOK := checkAlbumPath(config)
+	results = append(results, albumCheck)
 
-	uses, registryResults := providerRequirements(config)
-	results = append(results, registryResults...)
+	if strings.TrimSpace(config.GameIDsPath) != "" {
+		results = append(results, checkGameIDsPath(config))
+	}
+
+	results = append(results, checkAlbum(config, albumOK)...)
+	results = append(results, checkGallery(config)...)
 
 	if config.Gallery.Create {
 		builder, err := NewGalleryBuilder(*config)
@@ -158,181 +124,166 @@ func RunDoctor(config *Config, configPath string) []CheckResult {
 				Detail: err.Error(),
 			})
 		} else {
-			addUses(uses, "gallery", builder.Requirements())
+			results = append(results, checkRequirements(builder.Requirements())...)
 		}
 	}
 
-	return append(results, checkRequirements(uses)...)
+	return results
 }
 
-// checkOutputPath reports the folder every media file is copied into.
-func checkOutputPath(config *Config) CheckResult {
-	path := expandUser(config.OutputPath)
+func checkAlbumPath(config *Config) (CheckResult, bool) {
+	raw := strings.TrimSpace(config.AlbumPath)
+	if raw == "" {
+		return CheckResult{
+			Scope:  scopeConfig,
+			Name:   "album_path",
+			Status: CheckFail,
+			Detail: "not configured",
+			Remedy: "Set album_path in config.toml to your Nintendo Switch 2 Album folder.",
+		}, false
+	}
 
-	result := CheckResult{Scope: scopeConfig, Name: "output_path", Status: CheckOK, Detail: path}
-
+	path := filepath.Clean(expandUser(raw))
 	info, err := os.Stat(path)
-	if err == nil {
-		if !info.IsDir() {
-			result.Status = CheckFail
-			result.Detail = path + " is a file, not a folder"
-			result.Remedy = "Point output_path at a folder."
-		}
-
-		return result
+	if err != nil {
+		return CheckResult{
+			Scope:  scopeConfig,
+			Name:   "album_path",
+			Status: CheckFail,
+			Detail: "missing: " + path,
+			Remedy: "Copy your Nintendo Switch 2 Album folder there or update album_path.",
+		}, false
 	}
 
-	parent := filepath.Dir(path)
-	if _, err := os.Stat(parent); err != nil {
-		result.Status = CheckFail
-		result.Detail = path + " is missing, and so is the folder that would hold it"
-		result.Remedy = "Create " + parent + ", or point output_path somewhere else."
-
-		return result
+	if !info.IsDir() {
+		return CheckResult{
+			Scope:  scopeConfig,
+			Name:   "album_path",
+			Status: CheckFail,
+			Detail: path + " is a file, not a folder",
+			Remedy: "Point album_path at a directory.",
+		}, false
 	}
 
-	result.Detail = path + ", which the run creates"
-
-	return result
-}
-
-// checkProviders reports one line per enabled provider.
-func checkProviders(config *Config) []CheckResult {
-	providers := []doctorProvider{
-		{name: "steam", path: "auto", autoPath: true, autoPlatforms: []string{"darwin", "linux", "windows"}},
-		{name: "guild_wars_2", path: config.Providers.GuildWars2.GetPath(), autoPath: true, autoPlatforms: []string{"windows"}},
-		{name: "world_of_warcraft", path: config.Providers.WorldOfWarcraft.GetPath(), autoPath: true, autoPlatforms: []string{"darwin", "windows"}},
-		{name: "minecraft", path: config.Providers.Minecraft.GetPath(), autoPath: true, autoPlatforms: []string{"darwin", "linux", "windows"}},
-		{name: "diablo_4", path: config.Providers.DiabloIV.GetPath(), autoPath: true, autoPlatforms: []string{"windows"}},
-		{name: "hytale", path: config.Providers.Hytale.GetPath(), autoPath: true, autoPlatforms: []string{"darwin", "linux"}},
-		{name: "nintendo_switch_2", path: config.Providers.NintendoSwitch2.GetPath(), autoPath: true, autoPlatforms: []string{"linux"}},
-		{name: "playstation4", path: config.Providers.PlayStation4.GetPath(), autoPath: false},
-		{name: "playstation5", path: config.Providers.PlayStation5.GetPath(), autoPath: false},
-		{name: "xbox_game_bar", path: config.Providers.XboxGameBar.GetPath(), autoPath: true, autoPlatforms: []string{"windows"}},
-	}
-
-	enabled := map[string]bool{
-		"steam":             config.Providers.Steam.IsEnabled(),
-		"guild_wars_2":      config.Providers.GuildWars2.IsEnabled(),
-		"world_of_warcraft": config.Providers.WorldOfWarcraft.IsEnabled(),
-		"minecraft":         config.Providers.Minecraft.IsEnabled(),
-		"diablo_4":          config.Providers.DiabloIV.IsEnabled(),
-		"hytale":            config.Providers.Hytale.IsEnabled(),
-		"nintendo_switch_2": config.Providers.NintendoSwitch2.IsEnabled(),
-		"playstation4":      config.Providers.PlayStation4.IsEnabled(),
-		"playstation5":      config.Providers.PlayStation5.IsEnabled(),
-		"xbox_game_bar":     config.Providers.XboxGameBar.IsEnabled(),
-	}
-
-	var results []CheckResult
-
-	for _, provider := range providers {
-		if !enabled[provider.name] {
-			continue
-		}
-
-		result := checkProvider(provider)
-
-		// The registry drops this provider on any other platform, so the host
-		// is the only thing worth reporting about it there.
-		if provider.name == "xbox_game_bar" && runtime.GOOS != "windows" {
-			result.Status = CheckWarn
-			result.Detail = "enabled, but this host runs " + runtime.GOOS + ", so the run skips it"
-			result.Remedy = "Disable the provider, or run the tool on Windows."
-		}
-
-		results = append(results, result)
-	}
-
-	if len(results) == 0 {
-		return []CheckResult{{
-			Scope:  scopeProviders,
-			Name:   "providers",
-			Status: CheckWarn,
-			Detail: "no provider is enabled, so the run collects nothing",
-			Remedy: "Set enabled = true under [global] or under a provider.",
-		}}
-	}
-
-	if config.Providers.Steam.IsEnabled() {
-		results = append(results, checkSteam(config)...)
-	}
-
-	return results
-}
-
-// checkProvider reports the path one enabled provider works from.
-func checkProvider(provider doctorProvider) CheckResult {
-	result := CheckResult{
-		Scope:  scopeProviders,
-		Name:   provider.name,
+	return CheckResult{
+		Scope:  scopeConfig,
+		Name:   "album_path",
 		Status: CheckOK,
-		Detail: "enabled",
-	}
-
-	if provider.path == "" || provider.path == "auto" {
-		if !provider.autoPath {
-			result.Status = CheckFail
-			result.Detail = "enabled, but it has no path"
-			result.Remedy = "This provider cannot find its own path. Set path in [providers." + provider.name + "]."
-
-			return result
-		}
-
-		if !provider.findsPathHere() {
-			result.Status = CheckWarn
-			result.Detail = "enabled, but this host runs " + runtime.GOOS + ", where it finds no path of its own"
-			result.Remedy = "Set path in [providers." + provider.name + "], or disable the provider."
-
-			return result
-		}
-
-		result.Detail = "enabled, and it finds its own path"
-
-		return result
-	}
-
-	path := expandUser(provider.path)
-	result.Detail = "enabled, path " + path
-
-	if _, err := os.Stat(path); err != nil {
-		result.Status = CheckFail
-		result.Detail = "enabled, but the path is missing: " + path
-		result.Remedy = "Point path in [providers." + provider.name + "] at a folder that exists."
-	}
-
-	return result
+		Detail: path,
+	}, true
 }
 
-// checkSteam reports the Steam settings the run does not read the way the
-// config file suggests.
-func checkSteam(config *Config) []CheckResult {
-	var results []CheckResult
-
-	if path := config.Providers.Steam.GetUserDataPath(); path != "" && path != "auto" {
-		results = append(results, CheckResult{
-			Scope:  scopeProviders,
-			Name:   "steam",
-			Status: CheckWarn,
-			Detail: "userdata_path is " + path + ", but the run reads the folder for this platform",
-			Remedy: "The provider does not use userdata_path yet. Remove it, or set it to auto.",
-		})
+func checkGameIDsPath(config *Config) CheckResult {
+	path := filepath.Clean(expandUser(config.GameIDsPath))
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return CheckResult{
+			Scope:  scopeConfig,
+			Name:   "game_ids_path",
+			Status: CheckFail,
+			Detail: "cannot read " + path,
+			Remedy: "Check game_ids_path or remove it to use the embedded database only.",
+		}
 	}
 
-	if config.Providers.Steam.OnlineGallery && config.Providers.Steam.UserID == "" {
+	parsed, err := parseGameIDsMap(data)
+	if err != nil {
+		return CheckResult{
+			Scope:  scopeConfig,
+			Name:   "game_ids_path",
+			Status: CheckFail,
+			Detail: "invalid JSON in " + path,
+			Remedy: "Provide a valid JSON object mapping 32-hex GameIDs to game titles.",
+		}
+	}
+
+	return CheckResult{
+		Scope:  scopeConfig,
+		Name:   "game_ids_path",
+		Status: CheckOK,
+		Detail: fmt.Sprintf("%s (%d entries)", path, len(parsed)),
+	}
+}
+
+func checkAlbum(config *Config, albumOK bool) []CheckResult {
+	var results []CheckResult
+
+	catalog, err := LoadGameIDCatalog(config)
+	if err != nil {
 		results = append(results, CheckResult{
-			Scope:  scopeProviders,
-			Name:   "steam",
+			Scope:  scopeAlbum,
+			Name:   "game_ids",
+			Status: CheckFail,
+			Detail: err.Error(),
+		})
+		return results
+	}
+
+	results = append(results, CheckResult{
+		Scope:  scopeAlbum,
+		Name:   "game_ids",
+		Status: CheckOK,
+		Detail: fmt.Sprintf("%d known Game IDs loaded", catalog.TotalKnown()),
+	})
+
+	if !albumOK {
+		return results
+	}
+
+	report, err := InspectAlbum(config)
+	if err != nil {
+		results = append(results, CheckResult{
+			Scope:  scopeAlbum,
+			Name:   "captures",
+			Status: CheckFail,
+			Detail: err.Error(),
+		})
+		return results
+	}
+
+	results = append(results, CheckResult{
+		Scope:  scopeAlbum,
+		Name:   "captures",
+		Status: CheckOK,
+		Detail: fmt.Sprintf("%d total (%d organized, %d pending move)", report.TotalCaptures, report.AlreadyOrganized, report.MovedCaptures),
+	})
+
+	if len(report.UnknownIDs) > 0 {
+		ids := make([]string, 0, len(report.UnknownIDs))
+		unknownTotal := 0
+		for id, count := range report.UnknownIDs {
+			ids = append(ids, id)
+			unknownTotal += count
+		}
+		sort.Slice(ids, func(i, j int) bool {
+			if report.UnknownIDs[ids[i]] != report.UnknownIDs[ids[j]] {
+				return report.UnknownIDs[ids[i]] > report.UnknownIDs[ids[j]]
+			}
+			return ids[i] < ids[j]
+		})
+
+		limit := min(len(ids), 10)
+		preview := make([]string, 0, limit)
+		for _, id := range ids[:limit] {
+			preview = append(preview, fmt.Sprintf("%s (%d)", id, report.UnknownIDs[id]))
+		}
+		extra := ""
+		if len(ids) > limit {
+			extra = fmt.Sprintf(" +%d more", len(ids)-limit)
+		}
+
+		results = append(results, CheckResult{
+			Scope:  scopeAlbum,
+			Name:   "unclassified",
 			Status: CheckWarn,
-			Detail: "online_gallery is on, but user_id is empty, so no published screenshot is collected",
-			Remedy: "Set user_id in [providers.steam]. Check yours at https://steamdb.info/",
+			Detail: fmt.Sprintf("%d captures across %d unknown Game IDs: %s%s", unknownTotal, len(ids), strings.Join(preview, ", "), extra),
+			Remedy: "Add unknown Game IDs under [games] in config.toml or update game_ids.json.",
 		})
 	}
 
 	return results
 }
 
-// checkGallery reports whether the gallery is built.
 func checkGallery(config *Config) []CheckResult {
 	if !config.Gallery.Create {
 		return []CheckResult{{
@@ -343,154 +294,106 @@ func checkGallery(config *Config) []CheckResult {
 		}}
 	}
 
-	return []CheckResult{{
+	results := []CheckResult{{
 		Scope:  scopeGallery,
 		Name:   "create",
 		Status: CheckOK,
-		Detail: "on",
+		Detail: "on, folder " + config.Gallery.FolderName,
 	}}
+
+	if strings.TrimSpace(config.Gallery.CoversPath) != "" {
+		path := filepath.Clean(expandUser(config.Gallery.CoversPath))
+		if info, err := os.Stat(path); err != nil || !info.IsDir() {
+			results = append(results, CheckResult{
+				Scope:  scopeGallery,
+				Name:   "covers_path",
+				Status: CheckFail,
+				Detail: "missing or not a folder: " + path,
+				Remedy: "Point gallery.covers_path at an existing folder or leave it empty.",
+			})
+		} else {
+			results = append(results, CheckResult{
+				Scope:  scopeGallery,
+				Name:   "covers_path",
+				Status: CheckOK,
+				Detail: path,
+			})
+		}
+	}
+
+	if strings.TrimSpace(config.Gallery.DefaultCover) != "" {
+		path := filepath.Clean(expandUser(config.Gallery.DefaultCover))
+		if info, err := os.Stat(path); err != nil || !info.Mode().IsRegular() || !isValidCoverExt(filepath.Ext(path)) {
+			results = append(results, CheckResult{
+				Scope:  scopeGallery,
+				Name:   "default_cover",
+				Status: CheckFail,
+				Detail: "missing or invalid image file: " + path,
+				Remedy: "Point gallery.default_cover at a .png/.jpg/.jpeg/.webp file or leave it empty.",
+			})
+		} else {
+			results = append(results, CheckResult{
+				Scope:  scopeGallery,
+				Name:   "default_cover",
+				Status: CheckOK,
+				Detail: path,
+			})
+		}
+	}
+
+	return results
 }
 
-// providerRequirements builds the enabled providers and asks each one what it
-// needs. A provider that refuses to start is a failure on its own, and it
-// leaves the requirements it would have declared out of the report.
-func providerRequirements(config *Config) (map[string][]RequirementUse, []CheckResult) {
-	uses := make(map[string][]RequirementUse)
+func checkRequirements(reqs []Requirement) []CheckResult {
+	sort.Slice(reqs, func(i, j int) bool {
+		return reqs[i].Binary < reqs[j].Binary
+	})
 
-	registry, err := NewProviderRegistry(config, NewGameManager(), NewFileManager(*config))
-	if err != nil {
-		return uses, []CheckResult{{
-			Scope:  scopeProviders,
-			Name:   "registry",
-			Status: CheckFail,
-			Detail: err.Error(),
-			Remedy: "Fix the provider the message names. The checks below cover the rest.",
-		}}
-	}
-
-	for binary, group := range registry.Requirements() {
-		uses[binary] = append(uses[binary], group...)
-	}
-
-	return uses, nil
-}
-
-// addUses records the requirements one component declares.
-func addUses(uses map[string][]RequirementUse, name string, requirements []Requirement) {
-	for _, requirement := range requirements {
-		uses[requirement.Binary] = append(uses[requirement.Binary], RequirementUse{
-			Provider:    name,
-			Requirement: requirement,
-		})
-	}
-}
-
-// checkRequirements looks for each program once, whichever component asked for
-// it. A missing program is a failure only when something cannot run without
-// it. It is a warning when every component that asked can work without it:
-// the gallery, which is built either way, and a provider that marked the
-// requirement optional.
-func checkRequirements(uses map[string][]RequirementUse) []CheckResult {
-	binaries := make([]string, 0, len(uses))
-	for binary := range uses {
-		binaries = append(binaries, binary)
-	}
-	sort.Strings(binaries)
-
-	results := make([]CheckResult, 0, len(binaries))
-
-	for _, binary := range binaries {
-		group := uses[binary]
-		sort.Slice(group, func(i, j int) bool { return group[i].Provider < group[j].Provider })
-
+	results := make([]CheckResult, 0, len(reqs))
+	for _, req := range reqs {
 		result := CheckResult{
 			Scope:  scopeDependencies,
-			Name:   binary,
+			Name:   req.Binary,
 			Status: CheckOK,
-			Remedy: "wanted by " + describeUses(group),
+			Remedy: "wanted by gallery (" + req.Reason + ")",
 		}
 
-		path, err := lookPath(binary)
+		path, err := lookPath(req.Binary)
 		if err == nil {
 			result.Detail = path
 			results = append(results, result)
-
 			continue
 		}
 
 		result.Status = CheckFail
-		if everyUseCanDoWithout(group) {
+		if req.Optional {
 			result.Status = CheckWarn
 		}
-
 		result.Detail = "not found in PATH"
-		result.Remedy = fmt.Sprintf("Install the %s package. It is wanted by %s.%s",
-			group[0].Requirement.Package, describeUses(group), describeDegradation(group))
-
+		result.Remedy = fmt.Sprintf("Install the %s package. It is wanted by gallery (%s).", req.Package, req.Reason)
+		if req.Optional && req.Degradation != "" {
+			result.Remedy += " Without it, " + req.Degradation + "."
+		}
 		results = append(results, result)
 	}
 
 	return results
 }
 
-// everyUseCanDoWithout reports a program that nothing needs to run. The
-// gallery is built without any program it asks for, and a provider says so for
-// itself with Requirement.Optional.
-func everyUseCanDoWithout(group []RequirementUse) bool {
-	for _, use := range group {
-		if use.Provider != "gallery" && !use.Requirement.Optional {
-			return false
-		}
-	}
-
-	return true
-}
-
-// describeDegradation names what a run loses without an optional program. It
-// returns an empty string when no use declares one, so the remedy reads the
-// same as before for a program that is simply needed.
-func describeDegradation(group []RequirementUse) string {
-	parts := make([]string, 0, len(group))
-	for _, use := range group {
-		if use.Requirement.Optional && use.Requirement.Degradation != "" {
-			parts = append(parts, use.Requirement.Degradation)
-		}
-	}
-
-	if len(parts) == 0 {
-		return ""
-	}
-
-	return " Without it, " + strings.Join(parts, ", and ") + "."
-}
-
-// describeUses names every component that wants a program, and why.
-func describeUses(group []RequirementUse) string {
-	parts := make([]string, 0, len(group))
-	for _, use := range group {
-		parts = append(parts, fmt.Sprintf("%s (%s)", use.Provider, use.Requirement.Reason))
-	}
-
-	return strings.Join(parts, ", ")
-}
-
-// PrintChecks writes the report. It goes to stdout rather than through the
-// logger, because the report is the product of the command.
+// PrintChecks writes the doctor report to w.
 func PrintChecks(w io.Writer, results []CheckResult) {
 	printChecks(w, results, painter(takesColor(w)))
 }
 
-// printChecks writes the report with the colours a caller asks for. A test
-// reads both forms through it.
 func printChecks(w io.Writer, results []CheckResult, colors painter) {
 	sections := []struct {
 		scope string
 		title string
 	}{
 		{scopeConfig, "Configuration"},
-		{scopeProviders, "Providers"},
-		{scopeDependencies, "Dependencies"},
+		{scopeAlbum, "Album"},
 		{scopeGallery, "Gallery"},
+		{scopeDependencies, "Dependencies"},
 	}
 
 	for _, section := range sections {
@@ -518,7 +421,6 @@ func printChecks(w io.Writer, results []CheckResult, colors painter) {
 	problems := CountProblems(results)
 	if problems == 0 {
 		fmt.Fprintln(w, colors.paint("No problems found.", ansiBold, ansiGreen))
-
 		return
 	}
 
@@ -535,46 +437,36 @@ func printChecks(w io.Writer, results []CheckResult, colors painter) {
 	fmt.Fprintln(w, colors.paint(summary, ansiBold, color))
 }
 
-// resultsFor returns the lines of one section, in the order they were added.
 func resultsFor(results []CheckResult, scope string) []CheckResult {
 	var lines []CheckResult
-
 	for _, result := range results {
 		if result.Scope == scope {
 			lines = append(lines, result)
 		}
 	}
-
 	return lines
 }
 
-// CountProblems counts the checks that did not pass.
 func CountProblems(results []CheckResult) int {
 	problems := 0
-
 	for _, result := range results {
 		if result.Status != CheckOK {
 			problems++
 		}
 	}
-
 	return problems
 }
 
-// CountFailures counts the checks that failed.
 func CountFailures(results []CheckResult) int {
 	failures := 0
-
 	for _, result := range results {
 		if result.Status == CheckFail {
 			failures++
 		}
 	}
-
 	return failures
 }
 
-// HasFailure reports a run that cannot work as configured.
 func HasFailure(results []CheckResult) bool {
 	return CountFailures(results) > 0
 }

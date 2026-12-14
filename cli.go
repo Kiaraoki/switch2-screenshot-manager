@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -22,6 +23,14 @@ var levelMap = map[string]slog.Level{
 // cliArgs is what one command line asks for.
 type cliArgs struct {
 	doctor           bool
+	cover            bool
+	reloadCovers     bool
+	update           bool
+	onlyOrganize     bool
+	onlyHTML         bool
+	coverGame        string
+	coverPath        string
+	overwriteCover   bool
 	configPath       string
 	onlyBuildGallery bool
 	dryRun           bool
@@ -30,46 +39,117 @@ type cliArgs struct {
 
 // parseArgs reads one command line.
 //
-// The doctor subcommand is accepted before the flags and after them, so
-// "doctor -config <path>" and "-config <path> doctor" ask for the same thing.
-// Any other leftover argument is refused. A typo that was ignored would run
-// the tool and copy files, when the user asked it to report and change
-// nothing.
-//
-// A leading "doctor" is taken off the list before the flags are parsed,
-// because flag.Parse stops at the first argument that is not a flag. A
-// "doctor" that follows the flags is a leftover, and it is read there. A flag
-// value of "doctor", as in "-config doctor", is a value and is left alone.
+// Subcommands ("doctor", "cover", "reload-covers", "update", "sort", "organize",
+// "refresh-html") are accepted either before the flags or after them, while
+// preserving flag values like "-config doctor".
 func parseArgs(args []string) (cliArgs, error) {
 	parsed := cliArgs{}
 
-	if len(args) > 0 && args[0] == "doctor" {
-		parsed.doctor = true
-		args = args[1:]
+	if len(args) > 0 {
+		switch args[0] {
+		case "doctor":
+			parsed.doctor = true
+			args = args[1:]
+		case "cover":
+			parsed.cover = true
+			args = args[1:]
+		case "reload-covers":
+			parsed.reloadCovers = true
+			args = args[1:]
+		case "update":
+			parsed.update = true
+			args = args[1:]
+		case "sort", "organize":
+			parsed.onlyOrganize = true
+			args = args[1:]
+		case "refresh-html":
+			parsed.onlyHTML = true
+			args = args[1:]
+		}
 	}
 
 	flags := flag.NewFlagSet("games-screenshot-manager", flag.ContinueOnError)
 	flags.StringVar(&parsed.configPath, "config", "", "Path to the configuration file")
-	flags.BoolVar(&parsed.onlyBuildGallery, "only-build-gallery", false, "Only build the gallery and avoid processing games")
+	flags.BoolVar(&parsed.onlyBuildGallery, "only-build-gallery", false, "Only build the gallery without organizing files")
+	flags.BoolVar(&parsed.onlyOrganize, "only-organize", parsed.onlyOrganize, "Only sort/organize captures without building or updating the gallery")
+	flags.BoolVar(&parsed.onlyHTML, "only-html", parsed.onlyHTML, "Rewrite only the index.html pages without organizing files or generating thumbnails")
+	flags.BoolVar(&parsed.reloadCovers, "reload-covers", parsed.reloadCovers, "Scan every Galeria folder for cover.* files and refresh gallery HTML")
+	flags.BoolVar(&parsed.update, "update", parsed.update, "Incrementally update organized files, thumbnails, and gallery pages")
 	flags.BoolVar(&parsed.dryRun, "dry-run", false, "Dry run mode")
+	flags.BoolVar(&parsed.overwriteCover, "overwrite", false, "Overwrite existing cover when running cover or reload-covers")
 	flags.StringVar(&parsed.logLevel, "log", "info", "Log level")
 
 	if err := flags.Parse(args); err != nil {
 		return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
 	}
 
-	leftover := make([]string, 0, flags.NArg())
-	for _, arg := range flags.Args() {
-		if arg == "doctor" {
+	remaining := flags.Args()
+	if !parsed.doctor && !parsed.cover && !parsed.reloadCovers && !parsed.update && !parsed.onlyOrganize && !parsed.onlyHTML && len(remaining) > 0 {
+		switch remaining[0] {
+		case "doctor":
 			parsed.doctor = true
-			continue
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
+		case "cover":
+			parsed.cover = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
+		case "reload-covers":
+			parsed.reloadCovers = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
+		case "update":
+			parsed.update = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
+		case "sort", "organize":
+			parsed.onlyOrganize = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
+		case "refresh-html":
+			parsed.onlyHTML = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
 		}
-
-		leftover = append(leftover, arg)
 	}
 
-	if len(leftover) > 0 {
-		return parsed, fmt.Errorf("unknown argument: %s", strings.Join(leftover, " "))
+	switch {
+	case parsed.doctor, parsed.reloadCovers, parsed.update, parsed.onlyOrganize, parsed.onlyHTML:
+		if len(remaining) > 0 {
+			return parsed, fmt.Errorf("unknown argument: %s", strings.Join(remaining, " "))
+		}
+	case parsed.cover:
+		if len(remaining) < 2 {
+			return parsed, fmt.Errorf("cover subcommand requires <game> and <image_path>")
+		}
+		if len(remaining) > 2 {
+			return parsed, fmt.Errorf("unknown argument: %s", strings.Join(remaining[2:], " "))
+		}
+		parsed.coverGame = remaining[0]
+		parsed.coverPath = remaining[1]
+	default:
+		if len(remaining) > 0 {
+			return parsed, fmt.Errorf("unknown argument: %s", strings.Join(remaining, " "))
+		}
+	}
+
+	if parsed.onlyOrganize && parsed.onlyBuildGallery {
+		return parsed, fmt.Errorf("cannot combine -only-organize/sort with -only-build-gallery")
+	}
+	if parsed.onlyOrganize && parsed.onlyHTML {
+		return parsed, fmt.Errorf("cannot combine -only-organize/sort with -only-html/refresh-html")
 	}
 
 	if _, ok := levelMap[parsed.logLevel]; !ok {
@@ -79,7 +159,30 @@ func parseArgs(args []string) (cliArgs, error) {
 	return parsed, nil
 }
 
-// RunCLI starts the command line interface
+// resolveDefaultConfigPath returns the config.toml path to use when -config is
+// omitted: current working directory first, then next to the executable, then
+// the user's OS config directory.
+func resolveDefaultConfigPath() (string, error) {
+	if info, err := os.Stat("config.toml"); err == nil && info.Mode().IsRegular() {
+		return "config.toml", nil
+	}
+
+	if exePath, err := os.Executable(); err == nil {
+		candidate := filepath.Join(filepath.Dir(exePath), "config.toml")
+		if info, err := os.Stat(candidate); err == nil && info.Mode().IsRegular() {
+			return candidate, nil
+		}
+	}
+
+	userConfigDir, err := os.UserConfigDir()
+	if err != nil {
+		return "", fmt.Errorf("failed to get user config directory: %w", err)
+	}
+
+	return filepath.Join(userConfigDir, "games-screenshot-manager", "config.toml"), nil
+}
+
+// RunCLI starts the command line interface.
 func RunCLI() error {
 	args, err := parseArgs(os.Args[1:])
 	if err != nil {
@@ -88,25 +191,21 @@ func RunCLI() error {
 
 	configPath := args.configPath
 	if configPath == "" {
-		userConfigDir, err := os.UserConfigDir()
-		if err != nil {
-			return fmt.Errorf("failed to get user config directory: %w", err)
+		var resolveErr error
+		configPath, resolveErr = resolveDefaultConfigPath()
+		if resolveErr != nil {
+			return resolveErr
 		}
-
-		configPath = filepath.Join(userConfigDir, "games-screenshot-manager", "config.toml")
 	}
 
 	slog.SetDefault(slog.New(
 		tint.NewHandler(os.Stdout, &tint.Options{
 			Level:      levelMap[args.logLevel],
 			TimeFormat: time.Kitchen,
-			// The log follows the same rule as the report: a terminal gets
-			// colour, a pipe and NO_COLOR do not.
-			NoColor: !takesColor(os.Stdout),
+			NoColor:    !takesColor(os.Stdout),
 		}),
 	))
 
-	// Load configuration
 	config, err := NewConfig(configPath)
 	if err != nil {
 		return fmt.Errorf("failed to load config: %w", err)
@@ -114,8 +213,6 @@ func RunCLI() error {
 
 	config.DryRun = args.dryRun
 
-	// The doctor reports on the configuration and the system. It changes
-	// nothing, so it returns before any provider runs.
 	if args.doctor {
 		results := RunDoctor(config, configPath)
 		PrintChecks(os.Stdout, results)
@@ -127,35 +224,107 @@ func RunCLI() error {
 		return nil
 	}
 
-	gameManager := NewGameManager()
-	fileManager := NewFileManager(*config)
+	if args.dryRun {
+		slog.Info("dry run is enabled, no changes will be made to the files in the system")
+	}
 
-	if !args.onlyBuildGallery {
-		registry, err := NewProviderRegistry(config, gameManager, fileManager)
+	if args.cover {
+		destPath, skipped, err := SetGameCover(*config, args.coverGame, args.coverPath, args.overwriteCover)
 		if err != nil {
-			return fmt.Errorf("failed to create provider registry: %w", err)
+			return err
+		}
+		if skipped {
+			slog.Info("cover already exists, skipping (use -overwrite to replace)", slog.String("path", destPath))
+			return nil
 		}
 
-		if args.dryRun {
-			slog.Info("dry run is enabled, no changes will be made to the files in the system")
-		}
-
-		for _, provider := range registry.Providers {
-			if err := provider.Run(); err != nil {
-				return fmt.Errorf("failed to run provider: %w", err)
+		slog.Info("cover added", slog.String("path", destPath))
+		if config.Gallery.Create && !config.DryRun {
+			builder, err := NewGalleryBuilder(*config)
+			if err != nil {
+				return fmt.Errorf("failed to create gallery builder: %w", err)
+			}
+			builder.SkipThumbnails = true
+			if _, err := builder.Build(); err != nil {
+				return fmt.Errorf("failed to rebuild gallery: %w", err)
 			}
 		}
+		slog.Info("done")
+		return nil
+	}
 
-		if !args.dryRun {
-			for _, game := range gameManager.GetGames() {
-				if err := fileManager.ProcessGame(game); err != nil {
-					slog.Error("failed to process game", "error", err)
-				}
+	if args.reloadCovers {
+		report, err := ReloadAllCovers(*config, args.overwriteCover)
+		if err != nil {
+			return err
+		}
+
+		slog.Info(
+			"covers reloaded",
+			slog.Int("games_scanned", report.GamesScanned),
+			slog.Int("covers_active", report.CoversFound),
+			slog.Int("covers_adopted", report.CoversAdopted),
+			slog.Int("covers_copied_from_config", report.CoversCopied),
+			slog.Int("without_custom_cover", len(report.WithoutCover)),
+		)
+		if len(report.WithoutCover) > 0 {
+			slog.Info("games using thumbnail preview (no custom cover.*)", slog.String("games", strings.Join(report.WithoutCover, ", ")))
+		}
+		slog.Info("done")
+		return nil
+	}
+
+	if args.onlyHTML {
+		builder, err := NewGalleryBuilder(*config)
+		if err != nil {
+			return fmt.Errorf("failed to create gallery builder: %w", err)
+		}
+		builder.SkipThumbnails = true
+
+		if _, err := builder.Build(); err != nil {
+			return fmt.Errorf("failed to refresh gallery html: %w", err)
+		}
+
+		slog.Info(
+			"gallery html refreshed",
+			slog.Int("games", builder.Stats.GamesTotal),
+			slog.Int("pages_updated", builder.Stats.PagesUpdated),
+			slog.Int("pages_unchanged", builder.Stats.PagesUnchanged),
+		)
+		slog.Info("done")
+		return nil
+	}
+
+	if !args.onlyBuildGallery {
+		report, err := OrganizeAlbum(config)
+		if err != nil {
+			return fmt.Errorf("failed to organize album: %w", err)
+		}
+
+		slog.Info(
+			"album organized",
+			slog.Int("games", report.GamesCount),
+			slog.Int("captures", report.TotalCaptures),
+			slog.Int("moved", report.MovedCaptures),
+			slog.Int("already_organized", report.AlreadyOrganized),
+			slog.Int("duplicates_removed", report.DuplicatesRemoved),
+			slog.Int("sidecars_migrated", report.SidecarsMigrated),
+			slog.Int("unknown_game_ids", len(report.UnknownIDs)),
+		)
+
+		if len(report.UnknownIDs) > 0 {
+			ids := make([]string, 0, len(report.UnknownIDs))
+			for id := range report.UnknownIDs {
+				ids = append(ids, id)
+			}
+			sort.Strings(ids)
+			for _, id := range ids {
+				slog.Warn("unclassified game ID (add under [games] in config.toml)", slog.String("game_id", id), slog.Int("captures", report.UnknownIDs[id]))
 			}
 		}
 	}
 
-	if config.Gallery.Create {
+	if !args.onlyOrganize && (config.Gallery.Create || args.onlyBuildGallery || args.update) {
 		builder, err := NewGalleryBuilder(*config)
 		if err != nil {
 			return fmt.Errorf("failed to create gallery builder: %w", err)
@@ -164,10 +333,17 @@ func RunCLI() error {
 		if _, err := builder.Build(); err != nil {
 			return fmt.Errorf("failed to build gallery: %w", err)
 		}
-	}
 
-	if err := fileManager.Cleanup(); err != nil {
-		return fmt.Errorf("failed to cleanup: %w", err)
+		slog.Info(
+			"gallery updated",
+			slog.Int("games", builder.Stats.GamesTotal),
+			slog.Int("thumbnails_generated", builder.Stats.ThumbnailsGenerated),
+			slog.Int("thumbnails_cached", builder.Stats.ThumbnailsCached),
+			slog.Int("orphan_sidecars_removed", builder.Stats.OrphanSidecarsRemoved),
+			slog.Int("empty_galleries_cleaned", builder.Stats.EmptyGalleriesCleaned),
+			slog.Int("pages_updated", builder.Stats.PagesUpdated),
+			slog.Int("pages_unchanged", builder.Stats.PagesUnchanged),
+		)
 	}
 
 	slog.Info("done")

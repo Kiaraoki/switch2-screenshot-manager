@@ -1,6 +1,7 @@
 package gamesscreenshotmanager
 
 import (
+	"fmt"
 	"log/slog"
 	"net/url"
 	"os"
@@ -18,12 +19,16 @@ const (
 )
 
 type GalleryNode struct {
-	Title   string
-	Path    string
-	Parent  *GalleryNode
-	Folders []*GalleryNode `json:",omitempty"`
-	Files   []*GalleryNode `json:",omitempty"`
-	Cover   string         `json:",omitempty"`
+	Title         string
+	Path          string    // Filesystem path of the media file or folder
+	HTMLDir       string    // Directory where this folder node's index.html lives
+	ThumbDiskPath string    // Filesystem path of .thumb.jpg (inside <Game>/Galeria/)
+	MetaDiskPath  string    // Filesystem path of .metadata.json (inside <Game>/Galeria/)
+	CoverDiskPath string    // Filesystem path of cover.* or fallback .thumb.jpg for cards
+	ModTime       time.Time `json:"-"`
+	Parent        *GalleryNode
+	Folders       []*GalleryNode `json:",omitempty"`
+	Files         []*GalleryNode `json:",omitempty"`
 }
 
 func (n *GalleryNode) AddFolder(child *GalleryNode) {
@@ -35,7 +40,7 @@ func (n *GalleryNode) AddFile(child *GalleryNode) {
 }
 
 func (n *GalleryNode) Kind() GalleryNodeKind {
-	extension := filepath.Ext(n.Title)
+	extension := strings.ToLower(filepath.Ext(n.Title))
 	switch extension {
 	case ".jpg", ".jpeg", ".png", ".webp":
 		return GalleryNodeKindImage
@@ -46,64 +51,75 @@ func (n *GalleryNode) Kind() GalleryNodeKind {
 	}
 }
 
-func (n *GalleryNode) GetWebPath() string {
-	// Clean the path and remove leading "./"
-	cleanPath := filepath.Clean(n.Path)
-	if cleanPath == "." {
-		return "/"
+// relativeWebURL returns a relative, URL-escaped path from fromDir to targetPath.
+func relativeWebURL(fromDir, targetPath string) string {
+	if fromDir == "" || targetPath == "" {
+		return ""
 	}
 
-	// Remove leading "./" if present
-	cleanPath = strings.TrimPrefix(cleanPath, ".")
-	cleanPath = strings.TrimPrefix(cleanPath, string(filepath.Separator))
+	rel, err := filepath.Rel(filepath.Clean(fromDir), filepath.Clean(targetPath))
+	if err != nil {
+		return ""
+	}
 
-	// Split path into segments
-	segments := strings.Split(cleanPath, string(filepath.Separator))
+	slash := filepath.ToSlash(rel)
+	segments := strings.Split(slash, "/")
+	encoded := make([]string, 0, len(segments))
 
-	// Encode each segment. Path holds the name the gallery walk found on disk,
-	// so the link matches the bytes a web server compares it against.
-	encodedSegments := make([]string, 0, len(segments))
-	for _, segment := range segments {
-		if segment != "" {
-			encodedSegments = append(encodedSegments, url.PathEscape(segment))
+	for _, seg := range segments {
+		switch seg {
+		case "", ".":
+			continue
+		case "..":
+			encoded = append(encoded, "..")
+		default:
+			encoded = append(encoded, url.PathEscape(seg))
 		}
 	}
 
-	// Join with "/" and add leading "/"
-	if len(encodedSegments) == 0 {
-		return "/"
+	if len(encoded) == 0 {
+		return "."
 	}
 
-	webPath := "/" + strings.Join(encodedSegments, "/")
+	return strings.Join(encoded, "/")
+}
 
-	// Add trailing slash for folders to signal directory paths
-	// This helps browsers/servers treat them as directories rather than
-	// potentially interpreting special characters as URL syntax (e.g., ? as query string)
-	if n.Kind() == GalleryNodeKindFolder {
-		webPath += "/"
+// LinkFrom returns the relative URL from viewerDir to this folder's index.html.
+func (n *GalleryNode) LinkFrom(viewerDir string) string {
+	targetDir := n.HTMLDir
+	if targetDir == "" {
+		targetDir = n.Path
 	}
-
-	return webPath
+	return relativeWebURL(viewerDir, filepath.Join(targetDir, "index.html"))
 }
 
-func (n *GalleryNode) GetThumbPath() string {
-	return n.GetWebPath() + ".thumb.jpg"
-}
-
-func (n *GalleryNode) GetWebCoverPath() string {
-	if n.Cover == "" {
+// CoverFrom returns the relative URL from viewerDir to this folder's cover or
+// fallback thumbnail image. Real cover.* files on disk carry a ?v=<mtime>
+// cache-buster so replacing cover.png refreshes immediately in browsers.
+func (n *GalleryNode) CoverFrom(viewerDir string) string {
+	if n.CoverDiskPath == "" {
 		return ""
 	}
-	// Encode the cover filename and append to already-encoded web path
-	encodedCover := url.PathEscape(n.Cover)
-	webPath := n.GetWebPath()
-
-	// GetWebPath() already includes trailing slash for folders
-	// Don't add another slash to avoid double slashes
-	if strings.HasSuffix(webPath, "/") {
-		return webPath + encodedCover
+	relURL := relativeWebURL(viewerDir, n.CoverDiskPath)
+	if relURL != "" && isCoverFilename(filepath.Base(n.CoverDiskPath)) {
+		if info, err := os.Stat(n.CoverDiskPath); err == nil {
+			return fmt.Sprintf("%s?v=%d", relURL, info.ModTime().Unix())
+		}
 	}
-	return webPath + "/" + encodedCover
+	return relURL
+}
+
+// MediaFrom returns the relative URL from viewerDir to the original photo or video file.
+func (n *GalleryNode) MediaFrom(viewerDir string) string {
+	return relativeWebURL(viewerDir, n.Path)
+}
+
+// ThumbFrom returns the relative URL from viewerDir to this media file's thumbnail.
+func (n *GalleryNode) ThumbFrom(viewerDir string) string {
+	if n.ThumbDiskPath != "" {
+		return relativeWebURL(viewerDir, n.ThumbDiskPath)
+	}
+	return relativeWebURL(viewerDir, n.Path+".thumb.jpg")
 }
 
 func (n *GalleryNode) Empty() bool {
@@ -111,10 +127,12 @@ func (n *GalleryNode) Empty() bool {
 }
 
 func (n *GalleryNode) HasThumb() bool {
-	if _, err := os.Stat(n.Path + ".thumb.jpg"); err != nil {
-		return false
+	thumbPath := n.ThumbDiskPath
+	if thumbPath == "" {
+		thumbPath = n.Path + ".thumb.jpg"
 	}
-	return true
+	_, err := os.Stat(thumbPath)
+	return err == nil
 }
 
 func (n *GalleryNode) GetImageCount() int {
@@ -137,29 +155,14 @@ func (n *GalleryNode) GetVideoCount() int {
 	return count
 }
 
-// getMetadataCachePath returns the path to the metadata cache file for a video
-// using the shared utility function
-func (n *GalleryNode) getMetadataCachePath() string {
-	return GetVideoMetadataCachePath(n.Path)
-}
-
-// GetVideoDuration returns the duration of a video file in seconds
-// Returns 0 if the file is not a video or if there's an error getting the duration
 func (n *GalleryNode) GetVideoDuration() float64 {
 	if n.Kind() != GalleryNodeKindVideo {
 		return 0
 	}
-
-	return GetVideoDuration(n.Path)
+	return GetVideoDurationWithCache(n.Path, n.MetaDiskPath)
 }
 
-// GetFormattedVideoDuration returns the duration of a video file formatted as:
-// - "MM:SS" if the duration is 1 minute or longer
-// - "XXs" if the duration is less than 1 minute
-// Returns an empty string if the file is not a video, if there's an error, or if
-// show_video_duration is disabled in the configuration
 func (n *GalleryNode) GetFormattedVideoDuration(config *Config) string {
-	// If showing video duration is disabled, return empty string
 	if config != nil && !config.Gallery.ShowVideoDuration {
 		return ""
 	}
@@ -185,28 +188,27 @@ func (n *GalleryNode) GetBreadcrumbs() []*GalleryNode {
 }
 
 // GetLastUpdated returns the most recent modification time of original image and video files
-// in this folder or its subfolders recursively. It returns this time formatted as RFC3339.
+// in this folder or its subfolders recursively, formatted as RFC3339.
 func (n *GalleryNode) GetLastUpdated() string {
 	var latestTime time.Time
 
-	// Check files in this folder - only consider original image and video files
 	for _, file := range n.Files {
-		// Only check original image and video files
 		if file.Kind() == GalleryNodeKindImage || file.Kind() == GalleryNodeKindVideo {
-			fileInfo, err := os.Stat(file.Path)
-			if err != nil {
-				slog.Error("failed to stat file", slog.String("path", file.Path), slog.String("err", err.Error()))
-				continue
+			modTime := file.ModTime
+			if modTime.IsZero() {
+				fileInfo, err := os.Stat(file.Path)
+				if err != nil {
+					slog.Error("failed to stat file", slog.String("path", file.Path), slog.String("err", err.Error()))
+					continue
+				}
+				modTime = fileInfo.ModTime()
 			}
-
-			modTime := fileInfo.ModTime()
 			if modTime.After(latestTime) {
 				latestTime = modTime
 			}
 		}
 	}
 
-	// Recursively check subfolders
 	for _, folder := range n.Folders {
 		folderLastUpdated, err := time.Parse(time.RFC3339, folder.GetLastUpdated())
 		if err != nil {
@@ -219,7 +221,6 @@ func (n *GalleryNode) GetLastUpdated() string {
 		}
 	}
 
-	// If no files found, return current time
 	if latestTime.IsZero() {
 		return time.Now().Format(time.RFC3339)
 	}

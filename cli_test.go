@@ -5,8 +5,6 @@ import (
 	"testing"
 )
 
-// The doctor subcommand must be recognised wherever it sits. A command line
-// that reports must never be mistaken for one that copies files.
 func TestParseArgs_FindsTheDoctorSubcommand(t *testing.T) {
 	cases := []struct {
 		name string
@@ -32,16 +30,52 @@ func TestParseArgs_FindsTheDoctorSubcommand(t *testing.T) {
 	}
 }
 
-// A run is the default, so nothing that omits the subcommand may ask for the
-// doctor.
+func TestParseArgs_FindsTheCoverSubcommand(t *testing.T) {
+	cases := []struct {
+		name          string
+		args          []string
+		wantOverwrite bool
+	}{
+		{"basic", []string{"cover", "Xenoblade Chronicles 2", "xc2.png"}, false},
+		{"with flags before and after", []string{"-config", "c.toml", "cover", "-overwrite", "Xenoblade Chronicles 2", "xc2.png"}, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) returned error: %v", tc.args, err)
+			}
+			if !parsed.cover {
+				t.Fatalf("expected parsed.cover = true")
+			}
+			if parsed.coverGame != "Xenoblade Chronicles 2" || parsed.coverPath != "xc2.png" {
+				t.Errorf("cover args = (%q, %q)", parsed.coverGame, parsed.coverPath)
+			}
+			if parsed.overwriteCover != tc.wantOverwrite {
+				t.Errorf("overwriteCover = %t, want %t", parsed.overwriteCover, tc.wantOverwrite)
+			}
+		})
+	}
+}
+
+func TestParseArgs_CoverRequiresTwoArguments(t *testing.T) {
+	if _, err := parseArgs([]string{"cover", "Xenoblade Chronicles 2"}); err == nil {
+		t.Fatalf("expected error when image path is missing")
+	}
+	if _, err := parseArgs([]string{"cover", "a", "b", "c"}); err == nil {
+		t.Fatalf("expected error when extra argument is provided")
+	}
+}
+
 func TestParseArgs_DefaultsToARun(t *testing.T) {
 	parsed, err := parseArgs([]string{"-config", "./config.toml", "-dry-run"})
 	if err != nil {
 		t.Fatalf("parseArgs() returned an error: %v", err)
 	}
 
-	if parsed.doctor {
-		t.Error("parseArgs() asked for the doctor without the subcommand")
+	if parsed.doctor || parsed.cover || parsed.reloadCovers {
+		t.Error("parseArgs() selected a subcommand without one")
 	}
 
 	if parsed.configPath != "./config.toml" {
@@ -53,8 +87,37 @@ func TestParseArgs_DefaultsToARun(t *testing.T) {
 	}
 }
 
-// A word the parser does not know is refused. Ignoring it would copy files
-// when the user asked for something else.
+func TestParseArgs_FindsReloadCovers(t *testing.T) {
+	cases := []struct {
+		name          string
+		args          []string
+		wantOverwrite bool
+	}{
+		{"subcommand", []string{"reload-covers"}, false},
+		{"subcommand after config with overwrite", []string{"-config", "c.toml", "reload-covers", "-overwrite"}, true},
+		{"flag form", []string{"-config", "c.toml", "-reload-covers"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) error: %v", tc.args, err)
+			}
+			if !parsed.reloadCovers {
+				t.Errorf("expected parsed.reloadCovers = true")
+			}
+			if parsed.overwriteCover != tc.wantOverwrite {
+				t.Errorf("overwriteCover = %t, want %t", parsed.overwriteCover, tc.wantOverwrite)
+			}
+		})
+	}
+
+	if _, err := parseArgs([]string{"reload-covers", "extra"}); err == nil {
+		t.Errorf("expected error for unexpected positional argument on reload-covers")
+	}
+}
+
 func TestParseArgs_RefusesAnUnknownArgument(t *testing.T) {
 	for _, args := range [][]string{
 		{"doktor"},
@@ -73,8 +136,6 @@ func TestParseArgs_RefusesAnUnknownArgument(t *testing.T) {
 	}
 }
 
-// "doctor" as a flag value is a value. Taking it as the subcommand would read
-// a config path as a command.
 func TestParseArgs_KeepsDoctorAsAFlagValue(t *testing.T) {
 	parsed, err := parseArgs([]string{"-config", "doctor"})
 	if err != nil {
@@ -90,8 +151,6 @@ func TestParseArgs_KeepsDoctorAsAFlagValue(t *testing.T) {
 	}
 }
 
-// An unknown log level names no level in levelMap, so it must be refused
-// before the logger is built.
 func TestParseArgs_RefusesAnUnknownLogLevel(t *testing.T) {
 	_, err := parseArgs([]string{"-log", "chatty"})
 	if err == nil {
@@ -103,7 +162,6 @@ func TestParseArgs_RefusesAnUnknownLogLevel(t *testing.T) {
 	}
 }
 
-// The defaults are what a bare command line asks for.
 func TestParseArgs_Defaults(t *testing.T) {
 	parsed, err := parseArgs(nil)
 	if err != nil {
@@ -113,5 +171,104 @@ func TestParseArgs_Defaults(t *testing.T) {
 	want := cliArgs{logLevel: "info"}
 	if parsed != want {
 		t.Errorf("parseArgs(nil) = %+v, want %+v", parsed, want)
+	}
+}
+
+func TestParseArgs_FindsUpdate(t *testing.T) {
+	cases := []struct {
+		name       string
+		args       []string
+		wantDryRun bool
+	}{
+		{"subcommand alone", []string{"update"}, false},
+		{"subcommand with flags", []string{"-config", "c.toml", "update", "-dry-run"}, true},
+		{"flag form", []string{"-config", "c.toml", "-update"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) error: %v", tc.args, err)
+			}
+			if !parsed.update {
+				t.Errorf("expected parsed.update = true")
+			}
+			if parsed.dryRun != tc.wantDryRun {
+				t.Errorf("dryRun = %t, want %t", parsed.dryRun, tc.wantDryRun)
+			}
+		})
+	}
+
+	if _, err := parseArgs([]string{"update", "extra"}); err == nil {
+		t.Errorf("expected error for unexpected positional argument on update")
+	}
+}
+
+func TestParseArgs_FindsSortAndOnlyOrganize(t *testing.T) {
+	cases := []struct {
+		name       string
+		args       []string
+		wantDryRun bool
+	}{
+		{"sort subcommand", []string{"sort"}, false},
+		{"organize subcommand with flags", []string{"-config", "c.toml", "organize", "-dry-run"}, true},
+		{"only-organize flag", []string{"-config", "c.toml", "-only-organize"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) error: %v", tc.args, err)
+			}
+			if !parsed.onlyOrganize {
+				t.Errorf("expected parsed.onlyOrganize = true")
+			}
+			if parsed.dryRun != tc.wantDryRun {
+				t.Errorf("dryRun = %t, want %t", parsed.dryRun, tc.wantDryRun)
+			}
+		})
+	}
+
+	if _, err := parseArgs([]string{"sort", "extra"}); err == nil {
+		t.Errorf("expected error for unexpected positional argument on sort")
+	}
+	if _, err := parseArgs([]string{"-only-organize", "-only-build-gallery"}); err == nil {
+		t.Errorf("expected error when combining -only-organize and -only-build-gallery")
+	}
+}
+
+func TestParseArgs_FindsRefreshHTML(t *testing.T) {
+	cases := []struct {
+		name       string
+		args       []string
+		wantDryRun bool
+	}{
+		{"subcommand alone", []string{"refresh-html"}, false},
+		{"subcommand with flags", []string{"-config", "c.toml", "refresh-html", "-dry-run"}, true},
+		{"only-html flag", []string{"-config", "c.toml", "-only-html"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) error: %v", tc.args, err)
+			}
+			if !parsed.onlyHTML {
+				t.Errorf("expected parsed.onlyHTML = true")
+			}
+			if parsed.dryRun != tc.wantDryRun {
+				t.Errorf("dryRun = %t, want %t", parsed.dryRun, tc.wantDryRun)
+			}
+		})
+	}
+
+	if _, err := parseArgs([]string{"refresh-html", "extra"}); err == nil {
+		t.Errorf("expected error for unexpected positional argument on refresh-html")
+	}
+	if _, err := parseArgs([]string{"-only-organize", "-only-html"}); err == nil {
+		t.Errorf("expected error when combining -only-organize and -only-html")
 	}
 }
