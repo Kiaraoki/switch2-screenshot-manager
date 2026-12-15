@@ -147,14 +147,19 @@
             overflow: hidden;
             background: var(--surface-color);
             border: 1px solid var(--border-color);
-            box-shadow: 0 4px 14px var(--shadow-color);
-            transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+            box-shadow: 0 2px 6px var(--shadow-color);
+            content-visibility: auto;
+            contain-intrinsic-size: 210px 118px;
+            contain: layout style paint;
+            transition: border-color 0.15s ease;
         }
 
         .gallery li:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 10px 24px var(--shadow-color);
             border-color: var(--accent);
+        }
+
+        .gallery.files li[hidden] {
+            display: none !important;
         }
 
         .gallery li>a {
@@ -169,12 +174,6 @@
             height: 100%;
             object-fit: cover;
             display: block;
-            transition: transform 0.3s ease;
-        }
-
-        .gallery.folders li:hover .preview,
-        .gallery.files li:hover .preview {
-            transform: scale(1.03);
         }
 
         .gallery.folders .folder-caption {
@@ -193,7 +192,7 @@
             inset: 0;
             padding: 14px;
             justify-content: flex-end;
-            background: linear-gradient(145deg, rgba(243, 106, 53, 0.22), rgba(0, 0, 0, 0.72));
+            background: linear-gradient(145deg, rgba(46, 166, 247, 0.22), rgba(0, 0, 0, 0.72));
         }
 
         .gallery.folders .folder-title {
@@ -216,9 +215,7 @@
             top: 8px;
             color: #ffffff;
             padding: 4px 9px;
-            background-color: rgba(10, 12, 16, 0.68);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
+            background-color: rgba(10, 12, 16, 0.8);
             border: 1px solid rgba(255, 255, 255, 0.18);
             border-radius: 999px;
             display: inline-flex;
@@ -326,8 +323,6 @@
             position: fixed;
             inset: 0;
             background: rgba(0, 0, 0, 0.94);
-            backdrop-filter: blur(8px);
-            -webkit-backdrop-filter: blur(8px);
             z-index: 999;
             padding: 20px;
         }
@@ -356,7 +351,6 @@
             object-fit: contain;
             border-radius: 8px;
             transform-origin: center center;
-            will-change: transform;
             user-select: none;
             -webkit-user-drag: none;
         }
@@ -475,7 +469,7 @@
                 <a href="{{ .LinkFrom $.Node.HTMLDir }}">
                     {{ $cover := .CoverFrom $.Node.HTMLDir }}
                     {{ if $cover }}
-                    <img src="{{ $cover }}" alt="{{ .Title }}" class="preview" loading="lazy" />
+                    <img src="{{ $cover }}" alt="{{ .Title }}" class="preview" loading="lazy" decoding="async" />
                     {{ end }}
                     <span class="folder-caption{{ if not $cover }} no-cover{{ end }}">
                         <span class="folder-title">{{ .Title }}</span>
@@ -519,8 +513,11 @@
             {{ range .Node.Files }}
             <li data-kind="{{ .Kind }}" data-filename="{{ .Title }}" data-date="{{ .GetFormattedCaptureDate }}">
                 <a href="{{ .MediaFrom $.Node.HTMLDir }}">
-                    <img src="{{ .ThumbFrom $.Node.HTMLDir }}" alt="{{ .Title }}" class="preview {{ if eq .Kind " video"
-                        }}video{{ end }}" loading="lazy" />
+                    {{ if eq .Kind "video" }}
+                    <img src="{{ .ThumbFrom $.Node.HTMLDir }}" alt="{{ .Title }}" class="preview video" loading="lazy" decoding="async" />
+                    {{ else }}
+                    <img src="{{ .ThumbFrom $.Node.HTMLDir }}" alt="{{ .Title }}" class="preview" loading="lazy" decoding="async" />
+                    {{ end }}
                 </a>
                 {{ if eq .Kind "video" }}
                 <div class="overlay-video">
@@ -554,6 +551,7 @@
             const lightbox = document.querySelector('.lightbox');
             const contentWrapper = lightbox.querySelector('.content-wrapper');
             const lightboxCaption = lightbox.querySelector('.lightbox-caption');
+            let fileItems = Array.from(document.querySelectorAll('.gallery.files li'));
             let currentIndex = 0;
             let items = [];
             let touchStartX = 0;
@@ -602,7 +600,25 @@
             }
 
             function updateItems() {
-                items = Array.from(document.querySelectorAll('.gallery.files li:not([style*="display: none"]) a'));
+                items = fileItems
+                    .filter((li) => !li.hidden)
+                    .map((li) => li.querySelector('a'))
+                    .filter(Boolean);
+            }
+
+            function isVideoItem(anchor) {
+                const li = anchor.closest('li');
+                return (li && li.getAttribute('data-kind') === 'video') || anchor.querySelector('.video') !== null;
+            }
+
+            function cleanupMedia() {
+                const video = contentWrapper.querySelector('video');
+                if (video) {
+                    video.pause();
+                    video.removeAttribute('src');
+                    video.load();
+                }
+                contentWrapper.innerHTML = '';
             }
 
             function preloadNeighbours(index) {
@@ -611,7 +627,7 @@
                         return;
                     }
                     const neighbour = items[neighbourIdx];
-                    if (!neighbour || neighbour.querySelector('.video') !== null) {
+                    if (!neighbour || isVideoItem(neighbour)) {
                         return;
                     }
                     const preloadImg = new Image();
@@ -630,9 +646,10 @@
                     return;
                 }
 
+                cleanupMedia();
                 resetZoom();
                 const path = item.href;
-                const isVideo = item.querySelector('.video') !== null;
+                const isVideo = isVideoItem(item);
                 const li = item.closest('li');
                 const dateText = li ? li.getAttribute('data-date') || '' : '';
                 const fileText = li ? li.getAttribute('data-filename') || '' : '';
@@ -650,13 +667,9 @@
             }
 
             function closeLightbox() {
-                const video = contentWrapper.querySelector('video');
-                if (video) {
-                    video.pause();
-                }
+                cleanupMedia();
                 resetZoom();
                 lightbox.classList.remove('active');
-                contentWrapper.innerHTML = '';
                 lightboxCaption.textContent = '';
                 history.replaceState(null, null, window.location.pathname + window.location.search);
             }
@@ -679,7 +692,6 @@
                     const anchor = e.target.closest('a');
                     if (!anchor) return;
                     e.preventDefault();
-                    updateItems();
                     const index = items.indexOf(anchor);
                     if (index !== -1) {
                         showLightbox(index);
@@ -790,7 +802,8 @@
             // Filter and sort controls
             const fileFilters = document.getElementById('fileFilters');
             const mediaFilterGroup = document.getElementById('mediaFilterGroup');
-            const fileItems = Array.from(document.querySelectorAll('.gallery.files li'));
+
+            updateItems();
 
             if (fileItems.length > 0) {
                 const hasImages = fileItems.some((item) => item.getAttribute('data-kind') === 'image');
@@ -803,7 +816,6 @@
                     }
 
                     let currentSort = 'desc';
-                    let currentFilter = 'all';
 
                     function sortItems(order) {
                         const galleryList = document.querySelector('.gallery.files');
@@ -811,52 +823,48 @@
                         const sorted = fileItems.slice().sort((a, b) => {
                             const fileA = (a.getAttribute('data-filename') || '').toLowerCase();
                             const fileB = (b.getAttribute('data-filename') || '').toLowerCase();
-                            return order === 'asc' ? fileA.localeCompare(fileB) : fileB.localeCompare(fileA);
+                            const cmp = fileA < fileB ? -1 : fileA > fileB ? 1 : 0;
+                            return order === 'asc' ? cmp : -cmp;
                         });
-                        sorted.forEach((item) => galleryList.appendChild(item));
+                        const fragment = document.createDocumentFragment();
+                        sorted.forEach((item) => fragment.appendChild(item));
+                        galleryList.appendChild(fragment);
+                        fileItems = sorted;
                     }
 
                     function applyFilter(filter) {
                         fileItems.forEach((item) => {
-                            if (filter === 'all' || item.getAttribute('data-kind') === filter) {
-                                item.style.display = '';
-                            } else {
-                                item.style.display = 'none';
-                            }
+                            item.hidden = !(filter === 'all' || item.getAttribute('data-kind') === filter);
                         });
                         updateItems();
                     }
-
-                    sortItems(currentSort);
-                    updateItems();
 
                     const filterButtons = document.querySelectorAll('.filter-btn');
                     filterButtons.forEach((button) => {
                         button.addEventListener('click', () => {
                             filterButtons.forEach((btn) => btn.classList.remove('active'));
                             button.classList.add('active');
-                            currentFilter = button.getAttribute('data-filter');
-                            applyFilter(currentFilter);
+                            applyFilter(button.getAttribute('data-filter'));
                         });
                     });
 
                     const sortButtons = document.querySelectorAll('.sort-btn');
                     sortButtons.forEach((button) => {
                         button.addEventListener('click', () => {
+                            const nextSort = button.getAttribute('data-sort');
+                            if (nextSort === currentSort) {
+                                return;
+                            }
                             sortButtons.forEach((btn) => btn.classList.remove('active'));
                             button.classList.add('active');
-                            currentSort = button.getAttribute('data-sort');
+                            currentSort = nextSort;
                             sortItems(currentSort);
-                            applyFilter(currentFilter);
+                            updateItems();
                         });
                     });
-                } else {
-                    updateItems();
                 }
 
                 handleHash();
-            } else {
-                updateItems();
             }
         });
     </script>

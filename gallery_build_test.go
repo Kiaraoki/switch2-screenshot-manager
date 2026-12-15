@@ -593,3 +593,57 @@ func TestRebuildGalleryHTML_DeletesAndRegeneratesOnlyHTMLPreservingSidecars(t *t
 		}
 	}
 }
+
+func TestGalleryTemplate_VideoMarkupAndPerformanceDefaults(t *testing.T) {
+	album := t.TempDir()
+	gameDir := filepath.Join(album, "Xenoblade Chronicles 2")
+	photoName := "2026111713323000-C7AB5EB5BC593814C18959860F3600AE.jpg"
+	videoName := "2026111713323000-C7AB5EB5BC593814C18959860F3600AEL.mp4"
+
+	createTestJPEG(t, filepath.Join(gameDir, "Fotos", photoName))
+	if err := os.MkdirAll(filepath.Join(gameDir, "Videos"), 0o755); err != nil {
+		t.Fatalf("mkdir Videos: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(gameDir, "Videos", videoName), []byte("stub-mp4"), 0o644); err != nil {
+		t.Fatalf("write video: %v", err)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+
+	cfg := Config{}
+	cfg.Defaults()
+	cfg.AlbumPath = album
+
+	builder, err := NewGalleryBuilder(cfg)
+	if err != nil {
+		t.Fatalf("NewGalleryBuilder() error: %v", err)
+	}
+	builder.SkipThumbnails = true
+
+	if _, err := builder.Build(); err != nil {
+		t.Fatalf("Build() error: %v", err)
+	}
+
+	gameHTMLBytes, err := os.ReadFile(filepath.Join(gameDir, "Galeria", "index.html"))
+	if err != nil {
+		t.Fatalf("read game index.html: %v", err)
+	}
+	gameHTML := string(gameHTMLBytes)
+
+	if strings.Contains(gameHTML, "backdrop-filter") {
+		t.Errorf("game index.html should not contain backdrop-filter")
+	}
+	for _, needle := range []string{
+		`data-kind="video"`,
+		`class="preview video"`,
+		`data-kind="image"`,
+		`class="preview"`,
+		`content-visibility: auto`,
+		`decoding="async"`,
+	} {
+		if !strings.Contains(gameHTML, needle) {
+			t.Errorf("game index.html missing %q", needle)
+		}
+	}
+}
