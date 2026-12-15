@@ -272,3 +272,40 @@ func TestParseArgs_FindsRefreshHTML(t *testing.T) {
 		t.Errorf("expected error when combining -only-organize and -only-html")
 	}
 }
+
+func TestParseArgs_FindsRebuildHTML(t *testing.T) {
+	cases := []struct {
+		name       string
+		args       []string
+		wantDryRun bool
+	}{
+		{"subcommand alone", []string{"rebuild-html"}, false},
+		{"subcommand with flags", []string{"-config", "c.toml", "rebuild-html", "-dry-run"}, true},
+		{"rebuild-html flag", []string{"-config", "c.toml", "-rebuild-html"}, false},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed, err := parseArgs(tc.args)
+			if err != nil {
+				t.Fatalf("parseArgs(%q) error: %v", tc.args, err)
+			}
+			if !parsed.rebuildHTML {
+				t.Errorf("expected parsed.rebuildHTML = true")
+			}
+			if parsed.dryRun != tc.wantDryRun {
+				t.Errorf("dryRun = %t, want %t", parsed.dryRun, tc.wantDryRun)
+			}
+		})
+	}
+
+	if _, err := parseArgs([]string{"rebuild-html", "extra"}); err == nil {
+		t.Errorf("expected error for unexpected positional argument on rebuild-html")
+	}
+	if _, err := parseArgs([]string{"-only-organize", "-rebuild-html"}); err == nil {
+		t.Errorf("expected error when combining -only-organize and -rebuild-html")
+	}
+	if _, err := parseArgs([]string{"-only-html", "-rebuild-html"}); err == nil {
+		t.Errorf("expected error when combining -only-html and -rebuild-html")
+	}
+}

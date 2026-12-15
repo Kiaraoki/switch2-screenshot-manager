@@ -493,3 +493,103 @@ func TestGalleryBuilder_ConfigurableFooterRepoLink(t *testing.T) {
 		t.Errorf("custom footer missing expected repo link")
 	}
 }
+
+func TestRebuildGalleryHTML_DeletesAndRegeneratesOnlyHTMLPreservingSidecars(t *testing.T) {
+	root := t.TempDir()
+	album := filepath.Join(root, "Album")
+	gameDir := filepath.Join(album, "Xenoblade Chronicles 2")
+	fotosDir := filepath.Join(gameDir, "Fotos")
+	gameGaleria := filepath.Join(gameDir, "Galeria")
+	rootGaleria := filepath.Join(album, "Galeria")
+	hiddenDir := filepath.Join(album, ".hidden")
+
+	for _, d := range []string{fotosDir, gameGaleria, rootGaleria, hiddenDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", d, err)
+		}
+	}
+
+	photoName := "2026111713323000-C7AB5EB5BC593814C18959860F3600AE.jpg"
+	createTestJPEG(t, filepath.Join(fotosDir, photoName))
+
+	thumbPath := filepath.Join(gameGaleria, photoName+".thumb.jpg")
+	metaPath := filepath.Join(gameGaleria, photoName+".metadata.json")
+	coverPath := filepath.Join(gameGaleria, "cover.png")
+	rootIndex := filepath.Join(rootGaleria, "index.html")
+	gameIndex := filepath.Join(gameGaleria, "index.html")
+	hiddenIndex := filepath.Join(hiddenDir, "index.html")
+
+	if err := os.WriteFile(thumbPath, []byte("keep-thumb"), 0o644); err != nil {
+		t.Fatalf("write thumb: %v", err)
+	}
+	if err := os.WriteFile(metaPath, []byte(`{"keep":true}`), 0o644); err != nil {
+		t.Fatalf("write meta: %v", err)
+	}
+	if err := os.WriteFile(coverPath, []byte("keep-cover"), 0o644); err != nil {
+		t.Fatalf("write cover: %v", err)
+	}
+	if err := os.WriteFile(rootIndex, []byte("stale-root-html"), 0o644); err != nil {
+		t.Fatalf("write root index: %v", err)
+	}
+	if err := os.WriteFile(gameIndex, []byte("stale-game-html"), 0o644); err != nil {
+		t.Fatalf("write game index: %v", err)
+	}
+	if err := os.WriteFile(hiddenIndex, []byte("keep-hidden"), 0o644); err != nil {
+		t.Fatalf("write hidden index: %v", err)
+	}
+
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	t.Setenv("APPDATA", t.TempDir())
+
+	cfg := Config{}
+	cfg.Defaults()
+	cfg.AlbumPath = album
+
+	report, err := RebuildGalleryHTML(cfg)
+	if err != nil {
+		t.Fatalf("RebuildGalleryHTML() error: %v", err)
+	}
+	if report.DeletedFiles != 2 {
+		t.Errorf("DeletedFiles = %d, want 2", report.DeletedFiles)
+	}
+	if report.PagesUpdated != 2 {
+		t.Errorf("PagesUpdated = %d, want 2", report.PagesUpdated)
+	}
+
+	for path, want := range map[string]string{
+		thumbPath:   "keep-thumb",
+		metaPath:    `{"keep":true}`,
+		coverPath:   "keep-cover",
+		hiddenIndex: "keep-hidden",
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read preserved file %s: %v", path, err)
+		}
+		if string(got) != want {
+			t.Errorf("%s = %q, want %q", path, string(got), want)
+		}
+	}
+
+	rootHTMLBytes, err := os.ReadFile(rootIndex)
+	if err != nil {
+		t.Fatalf("read regenerated root index.html: %v", err)
+	}
+	rootHTML := string(rootHTMLBytes)
+	for _, needle := range []string{"folder-caption", "<time datetime=", `href="https://github.com/kiaraoki/switch2-screenshot-manager">Switch 2 Screenshot Manager</a>`} {
+		if !strings.Contains(rootHTML, needle) {
+			t.Errorf("regenerated root index.html missing %q", needle)
+		}
+	}
+
+	gameHTMLBytes, err := os.ReadFile(gameIndex)
+	if err != nil {
+		t.Fatalf("read regenerated game index.html: %v", err)
+	}
+	gameHTML := string(gameHTMLBytes)
+	for _, needle := range []string{`<h2>Xenoblade Chronicles 2</h2>`, `data-date="17 November 2026 at 13:32"`, "lightbox-caption"} {
+		if !strings.Contains(gameHTML, needle) {
+			t.Errorf("regenerated game index.html missing %q", needle)
+		}
+	}
+}

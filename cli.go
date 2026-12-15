@@ -28,6 +28,7 @@ type cliArgs struct {
 	update           bool
 	onlyOrganize     bool
 	onlyHTML         bool
+	rebuildHTML      bool
 	coverGame        string
 	coverPath        string
 	overwriteCover   bool
@@ -40,8 +41,8 @@ type cliArgs struct {
 // parseArgs reads one command line.
 //
 // Subcommands ("doctor", "cover", "reload-covers", "update", "sort", "organize",
-// "refresh-html") are accepted either before the flags or after them, while
-// preserving flag values like "-config doctor".
+// "refresh-html", "rebuild-html") are accepted either before the flags or after
+// them, while preserving flag values like "-config doctor".
 func parseArgs(args []string) (cliArgs, error) {
 	parsed := cliArgs{}
 
@@ -65,6 +66,9 @@ func parseArgs(args []string) (cliArgs, error) {
 		case "refresh-html":
 			parsed.onlyHTML = true
 			args = args[1:]
+		case "rebuild-html":
+			parsed.rebuildHTML = true
+			args = args[1:]
 		}
 	}
 
@@ -73,6 +77,7 @@ func parseArgs(args []string) (cliArgs, error) {
 	flags.BoolVar(&parsed.onlyBuildGallery, "only-build-gallery", false, "Only build the gallery without organizing files")
 	flags.BoolVar(&parsed.onlyOrganize, "only-organize", parsed.onlyOrganize, "Only sort/organize captures without building or updating the gallery")
 	flags.BoolVar(&parsed.onlyHTML, "only-html", parsed.onlyHTML, "Rewrite only the index.html pages without organizing files or generating thumbnails")
+	flags.BoolVar(&parsed.rebuildHTML, "rebuild-html", parsed.rebuildHTML, "Delete all existing index.html files and regenerate gallery HTML without recreating thumbnails or JSON sidecars")
 	flags.BoolVar(&parsed.reloadCovers, "reload-covers", parsed.reloadCovers, "Scan every Galeria folder for cover.* files and refresh gallery HTML")
 	flags.BoolVar(&parsed.update, "update", parsed.update, "Incrementally update organized files, thumbnails, and gallery pages")
 	flags.BoolVar(&parsed.dryRun, "dry-run", false, "Dry run mode")
@@ -84,7 +89,7 @@ func parseArgs(args []string) (cliArgs, error) {
 	}
 
 	remaining := flags.Args()
-	if !parsed.doctor && !parsed.cover && !parsed.reloadCovers && !parsed.update && !parsed.onlyOrganize && !parsed.onlyHTML && len(remaining) > 0 {
+	if !parsed.doctor && !parsed.cover && !parsed.reloadCovers && !parsed.update && !parsed.onlyOrganize && !parsed.onlyHTML && !parsed.rebuildHTML && len(remaining) > 0 {
 		switch remaining[0] {
 		case "doctor":
 			parsed.doctor = true
@@ -122,11 +127,17 @@ func parseArgs(args []string) (cliArgs, error) {
 				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
 			}
 			remaining = flags.Args()
+		case "rebuild-html":
+			parsed.rebuildHTML = true
+			if err := flags.Parse(remaining[1:]); err != nil {
+				return parsed, fmt.Errorf("failed to parse the arguments: %w", err)
+			}
+			remaining = flags.Args()
 		}
 	}
 
 	switch {
-	case parsed.doctor, parsed.reloadCovers, parsed.update, parsed.onlyOrganize, parsed.onlyHTML:
+	case parsed.doctor, parsed.reloadCovers, parsed.update, parsed.onlyOrganize, parsed.onlyHTML, parsed.rebuildHTML:
 		if len(remaining) > 0 {
 			return parsed, fmt.Errorf("unknown argument: %s", strings.Join(remaining, " "))
 		}
@@ -150,6 +161,12 @@ func parseArgs(args []string) (cliArgs, error) {
 	}
 	if parsed.onlyOrganize && parsed.onlyHTML {
 		return parsed, fmt.Errorf("cannot combine -only-organize/sort with -only-html/refresh-html")
+	}
+	if parsed.onlyOrganize && parsed.rebuildHTML {
+		return parsed, fmt.Errorf("cannot combine -only-organize/sort with -rebuild-html/rebuild-html")
+	}
+	if parsed.onlyHTML && parsed.rebuildHTML {
+		return parsed, fmt.Errorf("cannot combine -only-html/refresh-html with -rebuild-html/rebuild-html")
 	}
 
 	if _, ok := levelMap[parsed.logLevel]; !ok {
@@ -290,6 +307,23 @@ func RunCLI() error {
 			slog.Int("games", builder.Stats.GamesTotal),
 			slog.Int("pages_updated", builder.Stats.PagesUpdated),
 			slog.Int("pages_unchanged", builder.Stats.PagesUnchanged),
+		)
+		slog.Info("done")
+		return nil
+	}
+
+	if args.rebuildHTML {
+		report, err := RebuildGalleryHTML(*config)
+		if err != nil {
+			return fmt.Errorf("failed to rebuild gallery html: %w", err)
+		}
+
+		slog.Info(
+			"gallery html rebuilt",
+			slog.Int("deleted_files", report.DeletedFiles),
+			slog.Int("games", report.GamesTotal),
+			slog.Int("pages_updated", report.PagesUpdated),
+			slog.Int("pages_unchanged", report.PagesUnchanged),
 		)
 		slog.Info("done")
 		return nil

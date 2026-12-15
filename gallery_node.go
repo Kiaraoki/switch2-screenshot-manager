@@ -227,3 +227,47 @@ func (n *GalleryNode) GetLastUpdated() string {
 
 	return latestTime.Format(time.RFC3339)
 }
+
+const displayDateTimeLayout = "2 January 2006 at 15:04"
+
+// GetCaptureTime returns the capture timestamp parsed from a Nintendo Switch filename
+// when available, falling back to the file modification time.
+func (n *GalleryNode) GetCaptureTime() time.Time {
+	if capture, ok := ParseSwitchCapture(filepath.Base(n.Path)); ok && len(capture.Timestamp) >= 14 {
+		if parsed, err := time.ParseInLocation("20060102150405", capture.Timestamp[:14], time.Local); err == nil {
+			return parsed
+		}
+	}
+
+	if !n.ModTime.IsZero() {
+		return n.ModTime
+	}
+
+	if n.Path != "" {
+		if info, err := os.Stat(n.Path); err == nil {
+			return info.ModTime()
+		}
+	}
+
+	return time.Time{}
+}
+
+// GetFormattedCaptureDate returns the node's capture or modification timestamp formatted
+// for display in captions and lightbox metadata.
+func (n *GalleryNode) GetFormattedCaptureDate() string {
+	t := n.GetCaptureTime()
+	if t.IsZero() {
+		return ""
+	}
+	return t.Format(displayDateTimeLayout)
+}
+
+// GetLastUpdatedFormatted returns GetLastUpdated formatted for human display.
+func (n *GalleryNode) GetLastUpdatedFormatted() string {
+	raw := n.GetLastUpdated()
+	parsed, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return raw
+	}
+	return parsed.Format(displayDateTimeLayout)
+}

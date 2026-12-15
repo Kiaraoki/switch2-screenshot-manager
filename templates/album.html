@@ -17,189 +17,316 @@
         <style type="text/css">
             :root {
                 --bg-color: #ffffff;
-                --text-color: #000000;
-                --shadow-color: rgba(0, 0, 0, 0.5);
-                --muted-text-color: #777777;
+                --surface-color: #f4f5f7;
+                --surface-hover: #e9ecf0;
+                --text-color: #111418;
+                --muted-text-color: #5d6673;
+                --border-color: rgba(17, 20, 24, 0.1);
+                --shadow-color: rgba(17, 20, 24, 0.14);
+                --accent: #f36a35;
+                --accent-text: #ffffff;
             }
 
             @media (prefers-color-scheme: dark) {
                 :root {
-                    --bg-color: #1a1a1a;
-                    --text-color: #ffffff;
-                    --shadow-color: rgba(0, 0, 0, 0.8);
-                    --muted-text-color: #aaaaaa;
+                    --bg-color: #000000;
+                    --surface-color: #12151a;
+                    --surface-hover: #1b2028;
+                    --text-color: #f3f5f8;
+                    --muted-text-color: #9aa4b2;
+                    --border-color: rgba(255, 255, 255, 0.12);
+                    --shadow-color: rgba(0, 0, 0, 0.65);
+                    --accent: #ff743d;
+                    --accent-text: #111418;
                 }
             }
 
-            * {
-                font-family: monospace;
+            *,
+            *::before,
+            *::after {
+                box-sizing: border-box;
             }
 
             body {
+                margin: 0;
                 background-color: var(--bg-color);
                 color: var(--text-color);
+                font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", sans-serif;
+                line-height: 1.5;
+                -webkit-font-smoothing: antialiased;
             }
 
             a {
-                color: var(--text-color);
+                color: inherit;
+                text-decoration: none;
             }
 
             .content {
                 margin: 0 auto;
-                padding: 20px;
-                /* max-width: 1024px; */
+                padding: 28px 20px 44px;
+                max-width: 1280px;
+            }
+
+            header {
+                margin-bottom: 24px;
+            }
+
+            header h1 {
+                margin: 0;
+                font-size: clamp(1.5rem, 2.5vw, 2.15rem);
+                font-weight: 700;
+                letter-spacing: -0.02em;
+            }
+
+            header h2 {
+                margin: 10px 0 0;
+                font-size: clamp(1.15rem, 2vw, 1.5rem);
+                font-weight: 600;
+                letter-spacing: -0.015em;
             }
 
             .breadcrumbs {
-                list-style-type: none;
+                list-style: none;
+                padding: 0;
+                margin: 10px 0 0;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 6px;
+                font-size: 0.9rem;
+                color: var(--muted-text-color);
+            }
+
+            .breadcrumbs li {
+                display: inline-flex;
+                align-items: center;
+                gap: 6px;
+            }
+
+            .breadcrumbs li a:hover {
+                color: var(--accent);
+            }
+
+            .breadcrumbs li::after {
+                content: "/";
+                opacity: 0.55;
+            }
+
+            .breadcrumbs li:last-child {
+                color: var(--text-color);
+                font-weight: 500;
+            }
+
+            .breadcrumbs li:last-child::after {
+                content: "";
+                display: none;
+            }
+
+            .section-divider {
+                border: 0;
+                border-top: 1px solid var(--border-color);
+                margin: 28px 0 20px;
+            }
+
+            .gallery {
+                list-style: none;
+                display: grid;
+                grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+                gap: 16px;
                 padding: 0;
                 margin: 0;
             }
 
-            .breadcrumbs li {
-                display: inline;
-                margin-right: 5px;
-            }
-
-            .breadcrumbs li:after {
-                content: ">";
-                margin-left: 5px;
-            }
-
-            .breadcrumbs li:last-child:after {
-                content: "";
-            }
-
-            .gallery {
-                list-style-type: none;
-                display: flex;
-                flex-wrap: wrap;
-                padding: 0;
-                align-items: top;
-                align-content: flex-start;
-                flex-direction: row;
-                justify-content: space-evenly;
-            }
-
             .gallery li {
-                flex-grow: 1;
-                margin: 10px;
-                text-align: center;
-                vertical-align: middle;
-                max-width: 256px;
+                position: relative;
+                aspect-ratio: 16 / 9;
+                border-radius: 12px;
+                overflow: hidden;
+                background: var(--surface-color);
+                border: 1px solid var(--border-color);
+                box-shadow: 0 4px 14px var(--shadow-color);
+                transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+            }
+
+            .gallery li:hover {
+                transform: translateY(-2px);
+                box-shadow: 0 10px 24px var(--shadow-color);
+                border-color: var(--accent);
+            }
+
+            .gallery li > a {
+                display: block;
+                width: 100%;
+                height: 100%;
                 position: relative;
             }
 
             .gallery li .preview {
-                max-width: 100%;
-                max-height: 100%;
-                border-radius: 5px;
-                box-shadow: 0 0 5px var(--shadow-color);
+                width: 100%;
+                height: 100%;
+                object-fit: cover;
+                display: block;
+                transition: transform 0.3s ease;
+            }
+
+            .gallery.folders li:hover .preview,
+            .gallery.files li:hover .preview {
+                transform: scale(1.03);
+            }
+
+            .gallery.folders .folder-caption {
+                position: absolute;
+                inset: auto 0 0 0;
+                padding: 28px 12px 10px;
+                background: linear-gradient(to top, rgba(0, 0, 0, 0.88) 0%, rgba(0, 0, 0, 0.45) 60%, transparent 100%);
+                color: #ffffff;
+                display: flex;
+                flex-direction: column;
+                gap: 2px;
+                pointer-events: none;
+            }
+
+            .gallery.folders .folder-caption.no-cover {
+                inset: 0;
+                padding: 14px;
+                justify-content: flex-end;
+                background: linear-gradient(145deg, rgba(243, 106, 53, 0.22), rgba(0, 0, 0, 0.72));
+            }
+
+            .gallery.folders .folder-title {
+                display: block;
+                font-size: 0.95rem;
+                font-weight: 600;
+                line-height: 1.25;
+                text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+            }
+
+            .gallery.folders .folder-stats {
+                display: block;
+                font-size: 0.76rem;
+                color: rgba(255, 255, 255, 0.8);
             }
 
             .gallery li .overlay-video {
-                color: white;
-                padding: 5px;
-                margin: 5px;
-                background-color: rgba(0, 0, 0, 0.7);
                 position: absolute;
-                right: 0;
-                top: 0;
-                border-radius: 5px;
-                height: 16px;
-                display: flex;
+                right: 8px;
+                top: 8px;
+                color: #ffffff;
+                padding: 4px 9px;
+                background-color: rgba(10, 12, 16, 0.68);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
+                border: 1px solid rgba(255, 255, 255, 0.18);
+                border-radius: 999px;
+                display: inline-flex;
                 align-items: center;
-                gap: 4px;
+                gap: 5px;
+                pointer-events: none;
+                line-height: 1;
             }
 
             .gallery li .overlay-video .play-icon {
-                width: 16px;
-                height: 16px;
-                display: flex;
+                font-size: 10px;
+                display: inline-flex;
                 align-items: center;
                 justify-content: center;
             }
 
             .gallery li .overlay-video .duration {
                 font-size: 12px;
+                font-weight: 600;
+                font-variant-numeric: tabular-nums;
                 white-space: nowrap;
             }
 
-            .gallery li .folder-title {
-                display: block;
-                margin-bottom: 2px;
-            }
-
-            .gallery li .folder-stats {
-                display: block;
-                font-size: 0.8em;
-                color: var(--muted-text-color);
-                margin-top: 2px;
-            }
-
             .file-filters {
-                margin: 10px 0;
-                text-align: center;
+                margin: 0 0 18px;
+                display: flex;
+                flex-wrap: wrap;
+                align-items: center;
+                justify-content: space-between;
+                gap: 12px;
             }
 
-            .filter-btn {
-                background-color: var(--bg-color);
-                color: var(--text-color);
-                border: 1px solid var(--text-color);
-                padding: 8px 16px;
-                margin: 0 5px;
-                border-radius: 5px;
-                cursor: pointer;
-                transition: all 0.3s ease;
+            .file-filters[hidden] {
+                display: none !important;
             }
 
-            .filter-btn:hover {
-                background-color: var(--text-color);
-                color: var(--bg-color);
-            }
-
-            .filter-btn.active, .sort-btn.active {
-                background-color: var(--text-color);
-                color: var(--bg-color);
-            }
-
+            .filter-group,
             .sort-controls {
-                display: inline-block;
-                margin-left: 20px;
+                display: inline-flex;
+                flex-wrap: wrap;
+                align-items: center;
+                gap: 6px;
             }
 
+            .sort-controls span {
+                font-size: 0.85rem;
+                color: var(--muted-text-color);
+                margin-right: 2px;
+            }
+
+            .filter-btn,
             .sort-btn {
-                background-color: var(--bg-color);
+                appearance: none;
+                background-color: var(--surface-color);
                 color: var(--text-color);
-                border: 1px solid var(--text-color);
-                padding: 8px 16px;
-                margin: 0 2px;
-                border-radius: 5px;
+                border: 1px solid var(--border-color);
+                padding: 7px 14px;
+                border-radius: 999px;
+                font-size: 0.85rem;
+                font-weight: 500;
+                font-family: inherit;
                 cursor: pointer;
-                transition: all 0.3s ease;
+                transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
             }
 
+            .filter-btn:hover,
             .sort-btn:hover {
-                background-color: var(--text-color);
-                color: var(--bg-color);
+                background-color: var(--surface-hover);
+                border-color: var(--accent);
+            }
+
+            .filter-btn.active,
+            .sort-btn.active {
+                background-color: var(--accent);
+                color: var(--accent-text);
+                border-color: var(--accent);
             }
 
             footer {
+                margin-top: 38px;
+                padding-top: 20px;
+                border-top: 1px solid var(--border-color);
                 text-align: center;
+                font-size: 0.86rem;
+                color: var(--muted-text-color);
+            }
+
+            footer p {
+                margin: 4px 0;
+            }
+
+            footer a {
+                color: var(--text-color);
+                text-decoration: underline;
+                text-underline-offset: 3px;
+            }
+
+            footer a:hover {
+                color: var(--accent);
             }
 
             /* Lightbox styles */
             .lightbox {
                 display: none;
                 position: fixed;
-                top: 0;
-                left: 0;
-                width: 100%;
-                height: 100%;
-                background: rgba(0, 0, 0, 0.9);
+                inset: 0;
+                background: rgba(0, 0, 0, 0.94);
+                backdrop-filter: blur(8px);
+                -webkit-backdrop-filter: blur(8px);
                 z-index: 999;
                 padding: 20px;
-                box-sizing: border-box;
             }
 
             .lightbox.active {
@@ -209,53 +336,114 @@
                 flex-direction: column;
             }
 
-            .lightbox img,
-            .lightbox video {
-                max-height: 90vh;
-                max-width: 90vw;
-                object-fit: contain;
-            }
-
-            .lightbox .close {
-                position: absolute;
-                top: 20px;
-                right: 20px;
-                color: white;
-                font-size: 30px;
-                cursor: pointer;
-                z-index: 1000;
-            }
-
-            .lightbox .nav {
-                position: absolute;
-                color: white;
-                font-size: 30px;
-                cursor: pointer;
-                padding: 20px;
-                user-select: none;
-                z-index: 1000;
-                background: rgba(0, 0, 0, 0.5);
-                border-radius: 50%;
-                width: 50px;
-                height: 50px;
+            .lightbox .content-wrapper {
                 display: flex;
                 align-items: center;
                 justify-content: center;
+                max-width: 92vw;
+                max-height: 84vh;
+                touch-action: none;
+                overflow: hidden;
+            }
+
+            .lightbox img,
+            .lightbox video {
+                max-height: 84vh;
+                max-width: 92vw;
+                object-fit: contain;
+                border-radius: 8px;
+                transform-origin: center center;
+                will-change: transform;
+                user-select: none;
+                -webkit-user-drag: none;
+            }
+
+            .lightbox-caption {
+                margin-top: 12px;
+                color: rgba(255, 255, 255, 0.85);
+                font-size: 0.9rem;
+                text-align: center;
+                min-height: 1.4em;
+            }
+
+            .lightbox .close {
+                position: fixed;
+                top: 18px;
+                right: 18px;
+                width: 42px;
+                height: 42px;
+                border-radius: 999px;
+                background: rgba(255, 255, 255, 0.12);
+                color: #ffffff;
+                font-size: 26px;
+                line-height: 1;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                cursor: pointer;
+                z-index: 1000;
+                user-select: none;
+                transition: background-color 0.2s ease;
+            }
+
+            .lightbox .close:hover {
+                background: rgba(255, 255, 255, 0.24);
+            }
+
+            .lightbox .nav {
+                position: fixed;
                 top: 50%;
                 transform: translateY(-50%);
+                color: #ffffff;
+                font-size: 24px;
+                cursor: pointer;
+                user-select: none;
+                z-index: 1000;
+                background: rgba(255, 255, 255, 0.12);
+                border-radius: 999px;
+                width: 46px;
+                height: 46px;
+                display: flex;
+                align-items: center;
+                justify-content: center;
+                transition: background-color 0.2s ease;
+            }
+
+            .lightbox .nav:hover {
+                background: rgba(255, 255, 255, 0.24);
             }
 
             .lightbox .prev {
-                left: 20px;
+                left: 18px;
             }
 
             .lightbox .next {
-                right: 20px;
+                right: 18px;
             }
 
-            /* Add touch feedback */
-            .lightbox .nav:active {
-                background: rgba(0, 0, 0, 0.8);
+            @media (max-width: 640px) {
+                .content {
+                    padding: 20px 14px 36px;
+                }
+
+                .gallery {
+                    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+                    gap: 10px;
+                }
+
+                .lightbox .nav {
+                    width: 40px;
+                    height: 40px;
+                    font-size: 20px;
+                }
+
+                .lightbox .prev {
+                    left: 10px;
+                }
+
+                .lightbox .next {
+                    right: 10px;
+                }
             }
         </style>
     </head>
@@ -276,28 +464,30 @@
             </header>
 
             {{ if .Node.Folders }}
-            <ul class="gallery">
-                {{ range .Node.Folders }} {{ if not .Empty}}
+            <ul class="gallery folders">
+                {{ range .Node.Folders }} {{ if not .Empty }}
                 <li>
                     <a href="{{ .LinkFrom $.Node.HTMLDir }}">
                         {{ $cover := .CoverFrom $.Node.HTMLDir }}
                         {{ if $cover }}
-                        <img src="{{ $cover }}" alt="{{ .Title }}" class="preview" />
+                        <img src="{{ $cover }}" alt="{{ .Title }}" class="preview" loading="lazy" />
                         {{ end }}
-                        <span class="folder-title">{{ .Title }}</span>
-                        {{ $imageCount := .GetImageCount }}
-                        {{ $videoCount := .GetVideoCount }}
-                        {{ if or (gt $imageCount 0) (gt $videoCount 0) }}
+                        <span class="folder-caption{{ if not $cover }} no-cover{{ end }}">
+                            <span class="folder-title">{{ .Title }}</span>
+                            {{ $imageCount := .GetImageCount }}
+                            {{ $videoCount := .GetVideoCount }}
+                            {{ if or (gt $imageCount 0) (gt $videoCount 0) }}
                             <span class="folder-stats">
                                 {{ if and (gt $imageCount 0) (eq $videoCount 0) }}
-                                    ({{ $imageCount }} screenshot{{ if ne $imageCount 1 }}s{{ end }})
+                                    {{ $imageCount }} screenshot{{ if ne $imageCount 1 }}s{{ end }}
                                 {{ else if and (eq $imageCount 0) (gt $videoCount 0) }}
-                                    ({{ $videoCount }} clip{{ if ne $videoCount 1 }}s{{ end }})
+                                    {{ $videoCount }} clip{{ if ne $videoCount 1 }}s{{ end }}
                                 {{ else if and (gt $imageCount 0) (gt $videoCount 0) }}
-                                    ({{ $imageCount }} screenshot{{ if ne $imageCount 1 }}s{{ end }} & {{ $videoCount }} clip{{ if ne $videoCount 1 }}s{{ end }})
+                                    {{ $imageCount }} screenshot{{ if ne $imageCount 1 }}s{{ end }} &middot; {{ $videoCount }} clip{{ if ne $videoCount 1 }}s{{ end }}
                                 {{ end }}
                             </span>
-                        {{ end }}
+                            {{ end }}
+                        </span>
                     </a>
                 </li>
                 {{ end }} {{ end }}
@@ -305,26 +495,28 @@
             {{ end }}
 
             {{ if .Node.Files }}
-            {{ if .Node.Folders }}<hr />{{ end }}
-            <div class="file-filters" id="fileFilters" style="display: none;">
-                <button class="filter-btn active" data-filter="all">All</button>
-                <button class="filter-btn" data-filter="image">Screenshots</button>
-                <button class="filter-btn" data-filter="video">Clips</button>
+            {{ if .Node.Folders }}<hr class="section-divider" />{{ end }}
+            <div class="file-filters" id="fileFilters" hidden>
+                <div class="filter-group" id="mediaFilterGroup">
+                    <button class="filter-btn active" type="button" data-filter="all">All</button>
+                    <button class="filter-btn" type="button" data-filter="image">Screenshots</button>
+                    <button class="filter-btn" type="button" data-filter="video">Clips</button>
+                </div>
                 <div class="sort-controls">
                     <span>Sort:</span>
-                    <button class="sort-btn" data-sort="asc">Oldest First</button>
-                    <button class="sort-btn active" data-sort="desc">Newest First</button>
+                    <button class="sort-btn" type="button" data-sort="asc">Oldest First</button>
+                    <button class="sort-btn active" type="button" data-sort="desc">Newest First</button>
                 </div>
             </div>
             <ul class="gallery files">
                 {{ range .Node.Files }}
-                <li data-kind="{{ .Kind }}" data-filename="{{ .Title }}">
+                <li data-kind="{{ .Kind }}" data-filename="{{ .Title }}" data-date="{{ .GetFormattedCaptureDate }}">
                     <a href="{{ .MediaFrom $.Node.HTMLDir }}">
-                        <img src="{{ .ThumbFrom $.Node.HTMLDir }}" class="preview {{ if eq .Kind "video" }}video{{ end }}" />
+                        <img src="{{ .ThumbFrom $.Node.HTMLDir }}" alt="{{ .Title }}" class="preview {{ if eq .Kind "video" }}video{{ end }}" loading="lazy" />
                     </a>
                     {{ if eq .Kind "video" }}
                     <div class="overlay-video">
-                        <div class="play-icon"><span>&#9654;</span></div>
+                        <span class="play-icon">&#9654;</span>
                         {{ if .GetFormattedVideoDuration $.Config }}
                         <span class="duration">{{ .GetFormattedVideoDuration $.Config }}</span>
                         {{ end }}
@@ -336,285 +528,326 @@
             {{ end }}
             <footer>
                 {{ if .Context.FooterText }}<p>{{ .Context.FooterText }}</p>{{ end }}
-                <p>Last updated: {{ .LastUpdated }}</p>
-                <p>Created using <a href="{{ if .Context.RepoURL }}{{ .Context.RepoURL }}{{ else }}https://github.com/kiaraoki/switch2-screenshot-manager{{ end }}">{{ if .Context.RepoName }}{{ .Context.RepoName }}{{ else }}Switch 2 Screenshot Manager{{ end }}</a></p>
+                <p>Last updated: <time datetime="{{ .LastUpdated }}">{{ .LastUpdatedFormatted }}</time></p>
+                <p class="made-with">Created using <a href="{{ if .Context.RepoURL }}{{ .Context.RepoURL }}{{ else }}https://github.com/kiaraoki/switch2-screenshot-manager{{ end }}">{{ if .Context.RepoName }}{{ .Context.RepoName }}{{ else }}Switch 2 Screenshot Manager{{ end }}</a></p>
             </footer>
         </div>
         <div class="lightbox">
-            <div class="close">&times;</div>
-            <div class="nav prev">&lt;</div>
-            <div class="nav next">&gt;</div>
+            <div class="close" role="button" aria-label="Close lightbox">&times;</div>
+            <div class="nav prev" role="button" aria-label="Previous media">&#8249;</div>
+            <div class="nav next" role="button" aria-label="Next media">&#8250;</div>
             <div class="content-wrapper"></div>
+            <div class="lightbox-caption"></div>
         </div>
         <script>
             document.addEventListener('DOMContentLoaded', () => {
                 const lightbox = document.querySelector('.lightbox');
                 const contentWrapper = lightbox.querySelector('.content-wrapper');
-                const gallery = document.querySelector('.gallery');
+                const lightboxCaption = lightbox.querySelector('.lightbox-caption');
                 let currentIndex = 0;
                 let items = [];
                 let touchStartX = 0;
                 let touchEndX = 0;
 
-                // Get all gallery items
+                // Pinch-to-zoom and pan state
+                let zoomScale = 1;
+                let panX = 0;
+                let panY = 0;
+                let pinchStartDist = 0;
+                let pinchStartScale = 1;
+                let dragStartX = 0;
+                let dragStartY = 0;
+                let dragStartPanX = 0;
+                let dragStartPanY = 0;
+                let isDragging = false;
+                let isPinching = false;
+
+                function applyTransform() {
+                    const img = contentWrapper.querySelector('img');
+                    if (img) {
+                        img.style.transform = `translate(${panX}px, ${panY}px) scale(${zoomScale})`;
+                    }
+                }
+
+                function resetZoom() {
+                    zoomScale = 1;
+                    panX = 0;
+                    panY = 0;
+                    isDragging = false;
+                    isPinching = false;
+                    applyTransform();
+                }
+
+                function clampPan() {
+                    const maxX = Math.max(0, ((zoomScale - 1) * contentWrapper.clientWidth) / 2);
+                    const maxY = Math.max(0, ((zoomScale - 1) * contentWrapper.clientHeight) / 2);
+                    panX = Math.min(maxX, Math.max(-maxX, panX));
+                    panY = Math.min(maxY, Math.max(-maxY, panY));
+                }
+
+                function getTouchDistance(t1, t2) {
+                    const dx = t1.clientX - t2.clientX;
+                    const dy = t1.clientY - t2.clientY;
+                    return Math.hypot(dx, dy);
+                }
+
                 function updateItems() {
                     items = Array.from(document.querySelectorAll('.gallery.files li:not([style*="display: none"]) a'));
                 }
 
-                // Show lightbox
+                function preloadNeighbours(index) {
+                    [index - 1, index + 1].forEach((neighbourIdx) => {
+                        if (neighbourIdx < 0 || neighbourIdx >= items.length) {
+                            return;
+                        }
+                        const neighbour = items[neighbourIdx];
+                        if (!neighbour || neighbour.querySelector('.video') !== null) {
+                            return;
+                        }
+                        const preloadImg = new Image();
+                        preloadImg.src = neighbour.href;
+                    });
+                }
+
                 function showLightbox(index) {
                     if (index < 0 || index >= items.length) {
-                        console.error('Invalid lightbox index:', index, 'items length:', items.length);
                         return;
                     }
 
                     currentIndex = index;
                     const item = items[currentIndex];
-
                     if (!item || typeof item.href !== 'string') {
-                        console.error('Invalid lightbox item at index:', index, 'item:', item);
                         return;
                     }
 
+                    resetZoom();
                     const path = item.href;
                     const isVideo = item.querySelector('.video') !== null;
+                    const li = item.closest('li');
+                    const dateText = li ? li.getAttribute('data-date') || '' : '';
+                    const fileText = li ? li.getAttribute('data-filename') || '' : '';
 
                     contentWrapper.innerHTML = isVideo
-                        ? `<video src="${path}" controls autoplay></video>`
-                        : `<img src="${path}" alt="">`;
+                        ? `<video src="${path}" controls autoplay playsinline></video>`
+                        : `<img src="${path}" alt="${fileText}" />`;
 
+                    lightboxCaption.textContent = dateText || fileText;
                     lightbox.classList.add('active');
+                    preloadNeighbours(currentIndex);
 
-                    // Update URL hash without triggering scroll
                     const filename = path.split('/').pop();
                     history.replaceState(null, null, `#${filename}`);
                 }
 
-                // Close lightbox
                 function closeLightbox() {
-                    lightbox.classList.remove('active');
-                    // Stop video if playing
                     const video = contentWrapper.querySelector('video');
                     if (video) {
                         video.pause();
-                        video.currentTime = 0;
                     }
-                    // Remove hash from URL without triggering scroll
+                    resetZoom();
+                    lightbox.classList.remove('active');
+                    contentWrapper.innerHTML = '';
+                    lightboxCaption.textContent = '';
                     history.replaceState(null, null, window.location.pathname + window.location.search);
                 }
 
-                // Find index by filename
-                function findIndexByFilename(filename) {
-                    return items.findIndex(item => item.href.split('/').pop() === filename);
+                function showPrev() {
+                    if (items.length === 0) return;
+                    const newIndex = (currentIndex - 1 + items.length) % items.length;
+                    showLightbox(newIndex);
                 }
 
-                // Handle hash change
-                function handleHashChange() {
-                    const hash = window.location.hash.slice(1); // Remove the # symbol
-                    if (hash) {
-                        const index = findIndexByFilename(hash);
+                function showNext() {
+                    if (items.length === 0) return;
+                    const newIndex = (currentIndex + 1) % items.length;
+                    showLightbox(newIndex);
+                }
+
+                const filesGallery = document.querySelector('.gallery.files');
+                if (filesGallery) {
+                    filesGallery.addEventListener('click', (e) => {
+                        const anchor = e.target.closest('a');
+                        if (!anchor) return;
+                        e.preventDefault();
+                        updateItems();
+                        const index = items.indexOf(anchor);
                         if (index !== -1) {
                             showLightbox(index);
                         }
-                    } else {
-                        closeLightbox();
-                    }
+                    });
                 }
 
-                // Close lightbox with X button
                 lightbox.querySelector('.close').addEventListener('click', closeLightbox);
+                lightbox.querySelector('.prev').addEventListener('click', showPrev);
+                lightbox.querySelector('.next').addEventListener('click', showNext);
 
-                // Close on background click
                 lightbox.addEventListener('click', (e) => {
                     if (e.target === lightbox) {
                         closeLightbox();
                     }
                 });
 
-                // File filtering
-                const filterButtons = document.querySelectorAll('.filter-btn');
-                const fileFilters = document.getElementById('fileFilters');
-                const fileItems = document.querySelectorAll('.gallery.files li');
-
-                // Check if we have multiple file types
-                let hasImages = false;
-                let hasVideos = false;
-
-                fileItems.forEach(item => {
-                    const kind = item.getAttribute('data-kind');
-                    if (kind === 'image') hasImages = true;
-                    if (kind === 'video') hasVideos = true;
-                });
-
-                // Only show filters if we have both images and videos
-                if (hasImages && hasVideos) {
-                    fileFilters.style.display = 'block';
-                }
-
-                filterButtons.forEach(button => {
-                    button.addEventListener('click', () => {
-                        const filter = button.getAttribute('data-filter');
-
-                        // Update active button
-                        filterButtons.forEach(btn => btn.classList.remove('active'));
-                        button.classList.add('active');
-
-                        // Filter items
-                        fileItems.forEach(item => {
-                            const kind = item.getAttribute('data-kind');
-                            if (filter === 'all' || filter === kind) {
-                                item.style.display = 'block';
-                            } else {
-                                item.style.display = 'none';
-                            }
-                        });
-
-                        // Update lightbox items after filtering
-                        updateItems();
-
-                        // Close lightbox if it's open to prevent errors
-                        if (lightbox.classList.contains('active')) {
-                            closeLightbox();
-                        }
-                    });
-                });
-
-                // Navigate
-                lightbox.querySelector('.prev').addEventListener('click', () => {
-                    if (items.length > 0) {
-                        currentIndex = (currentIndex - 1 + items.length) % items.length;
-                        showLightbox(currentIndex);
-                    }
-                });
-
-                lightbox.querySelector('.next').addEventListener('click', () => {
-                    if (items.length > 0) {
-                        currentIndex = (currentIndex + 1) % items.length;
-                        showLightbox(currentIndex);
-                    }
-                });
-
-                // Handle keyboard navigation
                 document.addEventListener('keydown', (e) => {
                     if (!lightbox.classList.contains('active')) return;
-
-                    if (e.key === 'Escape') closeLightbox();
-                    if (e.key === 'ArrowLeft') lightbox.querySelector('.prev').click();
-                    if (e.key === 'ArrowRight') lightbox.querySelector('.next').click();
+                    switch (e.key) {
+                        case 'Escape':
+                            closeLightbox();
+                            break;
+                        case 'ArrowLeft':
+                            showPrev();
+                            break;
+                        case 'ArrowRight':
+                            showNext();
+                            break;
+                    }
                 });
 
-                // Add touch event handling
-                function handleTouchStart(e) {
-                    touchStartX = e.changedTouches[0].screenX;
-                }
-
-                function handleTouchEnd(e) {
-                    touchEndX = e.changedTouches[0].screenX;
-                    handleSwipe();
-                }
-
-                function handleSwipe() {
-                    const swipeThreshold = 50; // minimum distance for swipe
-                    const diff = touchStartX - touchEndX;
-
-                    if (Math.abs(diff) > swipeThreshold) {
-                        if (diff > 0) {
-                            // Swipe left - next image
-                            currentIndex = (currentIndex + 1) % items.length;
-                        } else {
-                            // Swipe right - previous image
-                            currentIndex = (currentIndex - 1 + items.length) % items.length;
+                contentWrapper.addEventListener('touchstart', (e) => {
+                    if (e.touches.length === 2) {
+                        isPinching = true;
+                        isDragging = false;
+                        pinchStartDist = getTouchDistance(e.touches[0], e.touches[1]);
+                        pinchStartScale = zoomScale;
+                    } else if (e.touches.length === 1) {
+                        touchStartX = e.touches[0].clientX;
+                        if (zoomScale > 1) {
+                            isDragging = true;
+                            dragStartX = e.touches[0].clientX;
+                            dragStartY = e.touches[0].clientY;
+                            dragStartPanX = panX;
+                            dragStartPanY = panY;
                         }
-                        showLightbox(currentIndex);
                     }
-                }
+                }, { passive: true });
 
-                // Add touch event listeners
-                contentWrapper.addEventListener('touchstart', handleTouchStart, false);
-                contentWrapper.addEventListener('touchend', handleTouchEnd, false);
-
-                // Prevent default touch behavior to avoid scrolling
                 contentWrapper.addEventListener('touchmove', (e) => {
-                    e.preventDefault();
+                    if (isPinching && e.touches.length === 2) {
+                        e.preventDefault();
+                        const dist = getTouchDistance(e.touches[0], e.touches[1]);
+                        zoomScale = Math.min(4, Math.max(1, pinchStartScale * (dist / pinchStartDist)));
+                        if (zoomScale === 1) {
+                            panX = 0;
+                            panY = 0;
+                        } else {
+                            clampPan();
+                        }
+                        applyTransform();
+                    } else if (isDragging && e.touches.length === 1 && zoomScale > 1) {
+                        e.preventDefault();
+                        panX = dragStartPanX + (e.touches[0].clientX - dragStartX);
+                        panY = dragStartPanY + (e.touches[0].clientY - dragStartY);
+                        clampPan();
+                        applyTransform();
+                    }
                 }, { passive: false });
 
-                // Sorting functionality
-                const sortButtons = document.querySelectorAll('.sort-btn');
-                let currentSort = 'desc'; // Default to newest first (descending)
-
-                function sortItems() {
-                    const galleryFiles = document.querySelector('.gallery.files');
-                    // A page with only folders, such as the root, has no file list.
-                    if (!galleryFiles) return;
-                    const fileItems = Array.from(galleryFiles.querySelectorAll('li'));
-
-                    fileItems.sort((a, b) => {
-                        const fileNameA = a.getAttribute('data-filename');
-                        const fileNameB = b.getAttribute('data-filename');
-
-                        return currentSort === 'asc'
-                            ? fileNameA.localeCompare(fileNameB)
-                            : fileNameB.localeCompare(fileNameA);
-                    });
-
-                    fileItems.forEach(item => galleryFiles.appendChild(item));
-
-                    // Update lightbox items after sorting
-                    updateItems();
-                }
-
-                sortButtons.forEach(button => {
-                    button.addEventListener('click', () => {
-                        const sort = button.getAttribute('data-sort');
-
-                        // Update active button
-                        sortButtons.forEach(btn => btn.classList.remove('active'));
-                        button.classList.add('active');
-
-                        // Set sort direction
-                        currentSort = sort;
-
-                        // Sort the items
-                        sortItems();
-
-                        // Close lightbox if it's open to prevent errors
-                        if (lightbox.classList.contains('active')) {
-                            closeLightbox();
+                contentWrapper.addEventListener('touchend', (e) => {
+                    if (isPinching) {
+                        if (e.touches.length < 2) {
+                            isPinching = false;
                         }
-                    });
-                });
-
-                // Initial sort on page load
-                sortItems();
-
-                // Initialize gallery clicks
-                updateItems();
-
-                // Use delegated event handling for gallery items
-                gallery.addEventListener('click', (e) => {
-                    // Find closest anchor if clicked on child element
-                    const clickedAnchor = e.target.closest('a');
-                    if (!clickedAnchor) return;
-
-                    // Make sure it's a file item (not a folder)
-                    const fileItem = clickedAnchor.closest('.gallery.files li');
-                    if (!fileItem) return;
-
-                    // Check if item is visible (not filtered out)
-                    if (window.getComputedStyle(fileItem).display !== 'none') {
-                        e.preventDefault();
-
-                        // Find the index of the clicked item in the current filtered items
-                        const index = items.findIndex(item => item === clickedAnchor);
-                        if (index !== -1) {
-                            showLightbox(index);
+                        return;
+                    }
+                    if (isDragging) {
+                        isDragging = false;
+                        return;
+                    }
+                    if (zoomScale <= 1 && e.changedTouches.length > 0) {
+                        touchEndX = e.changedTouches[0].clientX;
+                        const diff = touchStartX - touchEndX;
+                        if (Math.abs(diff) > 50) {
+                            if (diff > 0) {
+                                showNext();
+                            } else {
+                                showPrev();
+                            }
                         }
                     }
                 });
 
-                // Handle initial hash and hash changes
-                window.addEventListener('hashchange', handleHashChange);
-                handleHashChange(); // Check hash on page load
+                function handleHash() {
+                    const hash = window.location.hash.slice(1);
+                    if (!hash) return;
+                    updateItems();
+                    const targetIndex = items.findIndex((item) => item.href.endsWith('/' + hash));
+                    if (targetIndex !== -1) {
+                        showLightbox(targetIndex);
+                    }
+                }
+
+                window.addEventListener('hashchange', handleHash);
+
+                // Filter and sort controls
+                const fileFilters = document.getElementById('fileFilters');
+                const mediaFilterGroup = document.getElementById('mediaFilterGroup');
+                const fileItems = Array.from(document.querySelectorAll('.gallery.files li'));
+
+                if (fileItems.length > 0) {
+                    const hasImages = fileItems.some((item) => item.getAttribute('data-kind') === 'image');
+                    const hasVideos = fileItems.some((item) => item.getAttribute('data-kind') === 'video');
+
+                    if (fileFilters && fileItems.length > 1) {
+                        fileFilters.hidden = false;
+                        if (mediaFilterGroup && !(hasImages && hasVideos)) {
+                            mediaFilterGroup.hidden = true;
+                        }
+
+                        let currentSort = 'desc';
+                        let currentFilter = 'all';
+
+                        function sortItems(order) {
+                            const galleryList = document.querySelector('.gallery.files');
+                            if (!galleryList) return;
+                            const sorted = fileItems.slice().sort((a, b) => {
+                                const fileA = (a.getAttribute('data-filename') || '').toLowerCase();
+                                const fileB = (b.getAttribute('data-filename') || '').toLowerCase();
+                                return order === 'asc' ? fileA.localeCompare(fileB) : fileB.localeCompare(fileA);
+                            });
+                            sorted.forEach((item) => galleryList.appendChild(item));
+                        }
+
+                        function applyFilter(filter) {
+                            fileItems.forEach((item) => {
+                                if (filter === 'all' || item.getAttribute('data-kind') === filter) {
+                                    item.style.display = '';
+                                } else {
+                                    item.style.display = 'none';
+                                }
+                            });
+                            updateItems();
+                        }
+
+                        sortItems(currentSort);
+                        updateItems();
+
+                        const filterButtons = document.querySelectorAll('.filter-btn');
+                        filterButtons.forEach((button) => {
+                            button.addEventListener('click', () => {
+                                filterButtons.forEach((btn) => btn.classList.remove('active'));
+                                button.classList.add('active');
+                                currentFilter = button.getAttribute('data-filter');
+                                applyFilter(currentFilter);
+                            });
+                        });
+
+                        const sortButtons = document.querySelectorAll('.sort-btn');
+                        sortButtons.forEach((button) => {
+                            button.addEventListener('click', () => {
+                                sortButtons.forEach((btn) => btn.classList.remove('active'));
+                                button.classList.add('active');
+                                currentSort = button.getAttribute('data-sort');
+                                sortItems(currentSort);
+                                applyFilter(currentFilter);
+                            });
+                        });
+                    } else {
+                        updateItems();
+                    }
+
+                    handleHash();
+                } else {
+                    updateItems();
+                }
             });
         </script>
     </body>

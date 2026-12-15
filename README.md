@@ -226,6 +226,7 @@ Cuando ya estés conforme con el orden de tus carpetas, actualiza la galería co
 | Comando | Descripción |
 | --- | --- |
 | `.\build\games-screenshot-manager.exe refresh-html` | Regenera al instante solo los `index.html` (ideal tras editar `FooterText`, `RepoURL`, `RepoName` o el título en `config.toml`) sin tocar miniaturas ni ordenar archivos. |
+| `.\build\games-screenshot-manager.exe rebuild-html` | Borra todos los `index.html` existentes y los vuelve a generar desde cero (ideal tras actualizaciones completas de la interfaz) **sin** borrar `.thumb.jpg`, `.metadata.json`, `cover.*` ni tus fotos o videos. |
 | `.\build\games-screenshot-manager.exe sort` | Solo ordena y deduplica capturas (ideal tras pegar `Nintendo\Album` de la microSD) sin tocar la galería. |
 | `.\build\games-screenshot-manager.exe sort -dry-run` | Simula `sort` sin mover ni borrar archivos. |
 | `.\build\games-screenshot-manager.exe update` | Organiza cambios nuevos y actualiza la galería de forma incremental. |
@@ -249,6 +250,20 @@ RepoName = "Switch 2 Screenshot Manager"
 ```powershell
 .\build\games-screenshot-manager.exe refresh-html
 ```
+
+### Reconstruir por completo los HTML tras actualizar la interfaz
+
+Si actualizas el programa con una nueva versión de la plantilla visual, puedes borrar todos los `index.html` existentes y volverlos a generar desde cero sin recalcular miniaturas (`.thumb.jpg`) ni metadatos (`.metadata.json`):
+
+```powershell
+# Previsualizar qué archivos index.html se borrarían
+.\build\games-screenshot-manager.exe rebuild-html -dry-run
+
+# Borrar los index.html actuales y regenerarlos con el nuevo diseño
+.\build\games-screenshot-manager.exe rebuild-html
+```
+
+*(También puedes usar la bandera `-rebuild-html`)*.
 
 ---
 

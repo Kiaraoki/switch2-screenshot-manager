@@ -90,3 +90,20 @@ func TestGetFormattedVideoDuration(t *testing.T) {
 		}
 	}
 }
+
+func TestGalleryNode_GetFormattedCaptureDate(t *testing.T) {
+	switchNode := &GalleryNode{
+		Title: "2026111713323000-C7AB5EB5BC593814C18959860F3600AEL.mp4",
+		Path:  filepath.Join("album", "Game", "Videos", "2026111713323000-C7AB5EB5BC593814C18959860F3600AEL.mp4"),
+	}
+	if got := switchNode.GetFormattedCaptureDate(); got != "17 November 2026 at 13:32" {
+		t.Errorf("GetFormattedCaptureDate() = %q, want %q", got, "17 November 2026 at 13:32")
+	}
+
+	emptyNode := &GalleryNode{
+		Title: "unknown.jpg",
+	}
+	if got := emptyNode.GetFormattedCaptureDate(); got != "" {
+		t.Errorf("emptyNode.GetFormattedCaptureDate() = %q, want empty", got)
+	}
+}

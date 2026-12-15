@@ -632,12 +632,13 @@ func (b *GalleryBuilder) buildSite(node *GalleryNode) {
 
 		var result bytes.Buffer
 		if err := b.templates.ExecuteTemplate(&result, "album.html", map[string]any{
-			"Node":        node,
-			"LastUpdated": lastUpdated,
-			"Title":       node.Title,
-			"SiteTitle":   b.Config.Gallery.SiteTitle,
-			"Context":     b.Config.Gallery.Context,
-			"Config":      &b.Config,
+			"Node":                 node,
+			"LastUpdated":          lastUpdated,
+			"LastUpdatedFormatted": node.GetLastUpdatedFormatted(),
+			"Title":                node.Title,
+			"SiteTitle":            b.Config.Gallery.SiteTitle,
+			"Context":              b.Config.Gallery.Context,
+			"Config":               &b.Config,
 		}); err != nil {
 			b.log.Error("failed to render template", slog.String("path", htmlDir), slog.String("err", err.Error()))
 		} else if written, err := b.fileManager.WriteFileIfModifiedWithStatus(filepath.Join(htmlDir, "index.html"), result.Bytes()); err != nil {
@@ -652,6 +653,82 @@ func (b *GalleryBuilder) buildSite(node *GalleryNode) {
 	for _, folder := range node.Folders {
 		b.buildSite(folder)
 	}
+}
+
+// RebuildHTMLReport summarizes a delete-and-regenerate pass for gallery HTML files.
+type RebuildHTMLReport struct {
+	DeletedFiles   int
+	GamesTotal     int
+	PagesUpdated   int
+	PagesUnchanged int
+}
+
+// RebuildGalleryHTML removes every index.html under the configured album path without
+// touching .thumb.jpg, .metadata.json, cover.*, or media files, then regenerates all HTML pages.
+func RebuildGalleryHTML(config Config) (*RebuildHTMLReport, error) {
+	if strings.TrimSpace(config.Gallery.FolderName) == "" {
+		config.Gallery.FolderName = "Galeria"
+	}
+	albumRoot := filepath.Clean(expandUser(config.AlbumPath))
+	info, err := os.Stat(albumRoot)
+	if err != nil {
+		return nil, fmt.Errorf("failed to access album path %s: %w", albumRoot, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("album_path %q is not a directory", albumRoot)
+	}
+
+	report := &RebuildHTMLReport{}
+	ignored := buildIgnoredFolderSet(config.IgnoredFolders)
+
+	if err := filepath.WalkDir(albumRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if path != albumRoot {
+			name := d.Name()
+			if d.IsDir() {
+				if strings.HasPrefix(name, ".") {
+					return filepath.SkipDir
+				}
+				if filepath.Dir(path) == albumRoot {
+					if _, skip := ignored[strings.ToLower(normalizeName(name))]; skip {
+						return filepath.SkipDir
+					}
+				}
+				return nil
+			}
+			if strings.EqualFold(name, "index.html") {
+				if config.DryRun {
+					slog.Info("delete gallery html", slog.String("path", path))
+					report.DeletedFiles++
+					return nil
+				}
+				if err := os.Remove(path); err != nil {
+					return fmt.Errorf("failed to delete gallery html %s: %w", path, err)
+				}
+				report.DeletedFiles++
+			}
+		}
+		return nil
+	}); err != nil {
+		return report, fmt.Errorf("failed to clean existing html files: %w", err)
+	}
+
+	builder, err := NewGalleryBuilder(config)
+	if err != nil {
+		return report, err
+	}
+	builder.SkipThumbnails = true
+
+	if _, err := builder.Build(); err != nil {
+		return report, err
+	}
+
+	report.GamesTotal = builder.Stats.GamesTotal
+	report.PagesUpdated = builder.Stats.PagesUpdated
+	report.PagesUnchanged = builder.Stats.PagesUnchanged
+	return report, nil
 }
 
 // Requirements reports the external programs the gallery needs.
